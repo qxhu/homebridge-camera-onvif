@@ -1,0 +1,701 @@
+<div class="card">
+  <div class="card-body">
+    <h5 class="card-title">Find device on network</h5>
+    <p class="text-muted mb-2">
+      Optional. Scans the local network for ONVIF devices (standard WS-Discovery). Not all devices
+      respond to this by default — some NVRs/cameras have it disabled for security. If nothing
+      shows up, just enter the host/IP manually below.
+    </p>
+    <button type="button" class="btn btn-secondary" id="scanBtn">Scan Network</button>
+    <div id="scanResults" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-body">
+    <h5 class="card-title">Add a device</h5>
+    <p class="text-muted mb-2">
+      One NVR with many cameras, or several standalone cameras — either way, add one device at a
+      time. Discovered cameras are added below without disturbing ones you've already confirmed
+      from other devices, so just repeat this for each device you have.
+    </p>
+    <form id="connectionForm">
+      <div class="form-group">
+        <label for="fHost">Host</label>
+        <input type="text" class="form-control" id="fHost" placeholder="192.168.1.10" required />
+      </div>
+      <div class="form-group">
+        <label for="fPort">ONVIF Port</label>
+        <input type="number" class="form-control" id="fPort" placeholder="8000" value="8000" />
+      </div>
+      <div class="form-group">
+        <label for="fUsername">Username</label>
+        <input type="text" class="form-control" id="fUsername" required />
+      </div>
+      <div class="form-group">
+        <label for="fPassword">Password</label>
+        <input type="password" class="form-control" id="fPassword" required />
+      </div>
+      <button type="button" class="btn btn-primary" id="discoverBtn">Discover Cameras</button>
+    </form>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-body">
+    <h5 class="card-title" id="defaultsToggle" style="cursor: pointer">Defaults &#9662;</h5>
+    <p class="text-muted mb-2">Applied to every camera unless a camera overrides it in its own Advanced panel below.</p>
+    <div id="defaultsBody" style="display: none">
+      <div class="form-row">
+        <div class="form-group col-md-6">
+          <label>Stream Quality (live view)</label>
+          <select class="form-control form-control-sm" id="dStreamQuality">
+            <option value="sub">Sub-stream (recommended)</option>
+            <option value="main">Main-stream (higher bandwidth/CPU)</option>
+          </select>
+        </div>
+        <div class="form-group col-md-6">
+          <label>Stream Quality (HKSV recording)</label>
+          <select class="form-control form-control-sm" id="dRecordingStreamQuality">
+            <option value="same">Same as live view</option>
+            <option value="sub">Sub-stream</option>
+            <option value="main">Main-stream</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-md-6">
+          <div class="form-check"><input type="checkbox" class="form-check-input" id="dRecording" checked /><label class="form-check-label">Enable HomeKit Secure Video recording</label></div>
+        </div>
+        <div class="form-group col-md-6">
+          <div class="form-check"><input type="checkbox" class="form-check-input" id="dAudio" checked /><label class="form-check-label">Enable audio</label></div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-md-4">
+          <label>Video Codec</label>
+          <input type="text" class="form-control form-control-sm" id="dVcodec" placeholder="libx264" list="vcodecOptions" />
+          <datalist id="vcodecOptions">
+            <option value="libx264"></option>
+            <option value="copy"></option>
+            <option value="h264_videotoolbox"></option>
+            <option value="h264_omx"></option>
+          </datalist>
+        </div>
+        <div class="form-group col-md-2">
+          <label>Max Width</label>
+          <input type="number" class="form-control form-control-sm" id="dMaxWidth" />
+        </div>
+        <div class="form-group col-md-2">
+          <label>Max Height</label>
+          <input type="number" class="form-control form-control-sm" id="dMaxHeight" />
+        </div>
+        <div class="form-group col-md-2">
+          <label>Max FPS</label>
+          <input type="number" class="form-control form-control-sm" id="dMaxFPS" />
+        </div>
+        <div class="form-group col-md-2">
+          <label>Max Bitrate (kbps)</label>
+          <input type="number" class="form-control form-control-sm" id="dMaxBitrate" />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-md-3">
+          <label>Motion Timeout (sec)</label>
+          <input type="number" class="form-control form-control-sm" id="dMotionTimeout" placeholder="15" />
+        </div>
+        <div class="form-group col-md-3">
+          <label>Prebuffer Duration (sec)</label>
+          <input type="number" class="form-control form-control-sm" id="dPrebufferDuration" placeholder="15" />
+        </div>
+        <div class="form-group col-md-3">
+          <div class="form-check" style="margin-top: 2rem"><input type="checkbox" class="form-check-input" id="dDebug" /><label class="form-check-label">FFmpeg debug logging</label></div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-md-3">
+          <label>Sub-Stream Rotation</label>
+          <select class="form-control form-control-sm" id="dSubRotation">
+            <option value="none">None</option>
+            <option value="90cw">90° clockwise</option>
+            <option value="90ccw">90° counter-clockwise</option>
+            <option value="180">180°</option>
+          </select>
+        </div>
+        <div class="form-group col-md-3">
+          <label>Sub-Stream Aspect Ratio</label>
+          <select class="form-control form-control-sm" id="dSubAspectRatioMode">
+            <option value="off">Off (no correction)</option>
+            <option value="pad">Pad with black bars to 16:9</option>
+            <option value="native">Native (no bars, no forced 16:9)</option>
+          </select>
+        </div>
+        <div class="form-group col-md-3">
+          <label>Main-Stream Rotation</label>
+          <select class="form-control form-control-sm" id="dMainRotation">
+            <option value="none">None</option>
+            <option value="90cw">90° clockwise</option>
+            <option value="90ccw">90° counter-clockwise</option>
+            <option value="180">180°</option>
+          </select>
+        </div>
+        <div class="form-group col-md-3">
+          <label>Main-Stream Aspect Ratio</label>
+          <select class="form-control form-control-sm" id="dMainAspectRatioMode">
+            <option value="off">Off (no correction)</option>
+            <option value="pad">Pad with black bars to 16:9</option>
+            <option value="native">Native (no bars, no forced 16:9)</option>
+          </select>
+        </div>
+      </div>
+      <p class="text-muted small">
+        Rotation/aspect-ratio corrections only matter for cameras with a genuine bitstream-level rotation quirk
+        (rare) or an unusually wide/narrow native aspect ratio — not camera mounting angle, which HomeKit handles
+        itself. <strong>Native</strong> is usually the better choice over <strong>Pad</strong>: instead of adding
+        black bars to force 16:9, it declares HomeKit resolutions matching the camera's real aspect ratio, which
+        also avoids a resolution-undershoot bug plain scaling produces against an extreme aspect ratio. Use a
+        camera's own Advanced panel below (with Preview) to check and confirm before relying on a platform-wide
+        default.
+      </p>
+      <p class="text-muted small mb-0">
+        A few rarer options (encoder flags, video filters, packet size, stream mapping, RTSP transport/probing tuning)
+        aren't in this UI — add them directly in the raw config (<code>defaults</code> or per-camera) if you need them.
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-3" id="camerasCard" style="display: none">
+  <div class="card-body">
+    <h5 class="card-title">Cameras</h5>
+    <p class="text-muted">Uncheck any you don't want exposed to HomeKit. Rename as needed — this is what shows up in the Home app. Click a camera's ▾ to override defaults just for it.</p>
+    <table class="table" id="camerasTable">
+      <thead>
+        <tr>
+          <th style="width: 4%"></th>
+          <th style="width: 13%">Source</th>
+          <th style="width: 6%">Channel</th>
+          <th style="width: 19%">Name</th>
+          <th style="width: 15%">Stream (live)</th>
+          <th style="width: 12%">Recording</th>
+          <th style="width: 8%">Audio</th>
+          <th style="width: 5%"></th>
+          <th style="width: 5%"></th>
+        </tr>
+      </thead>
+      <tbody id="camerasBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="d-flex justify-content-end align-items-center mt-3">
+  <span class="text-muted small mr-2" id="applyHint" style="display: none">Applied - click <strong>Save</strong> below to write it to disk.</span>
+  <button type="button" class="btn btn-success" id="saveBtn" style="display: none">Apply Changes</button>
+</div>
+
+<script>
+  const ADVANCED_FIELDS = ['recordingStreamQuality', 'vcodec', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'debug', 'motionTimeout', 'prebufferDuration']
+
+  // Cached from the one-time load at page open, reused when applying changes instead of
+  // re-fetching - one fewer homebridge.* round trip on the save path.
+  let loadedConfig = {}
+
+  async function loadExistingConfig() {
+    const configs = await withTimeout(homebridge.getPluginConfig(), 15000, 'Loading current config')
+    return configs[0] || {}
+  }
+
+  function fillDefaultsForm(defaults) {
+    const d = defaults || {}
+    document.getElementById('dStreamQuality').value = d.streamQuality || 'sub'
+    document.getElementById('dRecordingStreamQuality').value = d.recordingStreamQuality || 'same'
+    document.getElementById('dRecording').checked = d.recording !== false
+    document.getElementById('dAudio').checked = d.audio !== false
+    document.getElementById('dVcodec').value = d.vcodec || ''
+    document.getElementById('dMaxWidth').value = d.maxWidth ?? ''
+    document.getElementById('dMaxHeight').value = d.maxHeight ?? ''
+    document.getElementById('dMaxFPS').value = d.maxFPS ?? ''
+    document.getElementById('dMaxBitrate').value = d.maxBitrate ?? ''
+    document.getElementById('dMotionTimeout').value = d.motionTimeout ?? ''
+    document.getElementById('dPrebufferDuration').value = d.prebufferDuration ?? ''
+    document.getElementById('dDebug').checked = !!d.debug
+    document.getElementById('dSubRotation').value = d.subRotation || 'none'
+    document.getElementById('dSubAspectRatioMode').value = d.subAspectRatioMode || 'off'
+    document.getElementById('dMainRotation').value = d.mainRotation || 'none'
+    document.getElementById('dMainAspectRatioMode').value = d.mainAspectRatioMode || 'off'
+  }
+
+  function readDefaultsForm() {
+    const num = id => {
+      const v = document.getElementById(id).value
+      return v === '' ? undefined : Number.parseInt(v, 10)
+    }
+    const defaults = {
+      streamQuality: document.getElementById('dStreamQuality').value,
+      recordingStreamQuality: document.getElementById('dRecordingStreamQuality').value,
+      recording: document.getElementById('dRecording').checked,
+      audio: document.getElementById('dAudio').checked,
+      debug: document.getElementById('dDebug').checked,
+    }
+    const vcodec = document.getElementById('dVcodec').value.trim()
+    if (vcodec) defaults.vcodec = vcodec
+    const maxWidth = num('dMaxWidth'); if (maxWidth !== undefined) defaults.maxWidth = maxWidth
+    const maxHeight = num('dMaxHeight'); if (maxHeight !== undefined) defaults.maxHeight = maxHeight
+    const maxFPS = num('dMaxFPS'); if (maxFPS !== undefined) defaults.maxFPS = maxFPS
+    const maxBitrate = num('dMaxBitrate'); if (maxBitrate !== undefined) defaults.maxBitrate = maxBitrate
+    const motionTimeout = num('dMotionTimeout'); if (motionTimeout !== undefined) defaults.motionTimeout = motionTimeout
+    const prebufferDuration = num('dPrebufferDuration'); if (prebufferDuration !== undefined) defaults.prebufferDuration = prebufferDuration
+    defaults.subRotation = document.getElementById('dSubRotation').value
+    defaults.subAspectRatioMode = document.getElementById('dSubAspectRatioMode').value
+    defaults.mainRotation = document.getElementById('dMainRotation').value
+    defaults.mainAspectRatioMode = document.getElementById('dMainAspectRatioMode').value
+    return defaults
+  }
+
+  document.getElementById('defaultsToggle').addEventListener('click', () => {
+    const body = document.getElementById('defaultsBody')
+    body.style.display = body.style.display === 'none' ? '' : 'none'
+  })
+
+  async function scanNetwork() {
+    homebridge.showSpinner()
+    const resultsEl = document.getElementById('scanResults')
+    resultsEl.innerHTML = '<span class="text-muted">Scanning (6s)...</span>'
+    try {
+      const devices = await withTimeout(homebridge.request('/scanNetwork'), 15000, 'Network scan')
+      if (!devices.length) {
+        resultsEl.innerHTML = '<span class="text-muted">No devices responded. Enter the host manually below.</span>'
+        return
+      }
+      resultsEl.innerHTML = ''
+      devices.forEach((d) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'btn btn-outline-primary btn-sm mr-2 mb-2'
+        btn.textContent = `${d.host}:${d.port}`
+        btn.addEventListener('click', () => {
+          document.getElementById('fHost').value = d.host
+          document.getElementById('fPort').value = d.port
+        })
+        resultsEl.appendChild(btn)
+      })
+    } catch (err) {
+      resultsEl.innerHTML = ''
+      homebridge.toast.error(err.message || String(err), 'Scan failed')
+    } finally {
+      homebridge.hideSpinner()
+    }
+  }
+
+  function streamOptionLabel(stream, label) {
+    if (!stream) return ''
+    return `${label}: ${stream.resolution.width}x${stream.resolution.height} ${stream.codec}`
+  }
+
+  function rowKey(sourceHost, sourcePort, channelToken) {
+    return `${sourceHost}:${sourcePort}#${channelToken}`
+  }
+
+  const ROTATION_OPTIONS = [
+    ['none', 'None'],
+    ['90cw', '90° clockwise'],
+    ['90ccw', '90° counter-clockwise'],
+    ['180', '180°'],
+  ]
+
+  function rotationSelectHtml(cssClass, value, disabled) {
+    const options = [`<option value="" ${value ? '' : 'selected'}>Use default</option>`]
+      .concat(ROTATION_OPTIONS.map(([v, label]) => `<option value="${v}" ${value === v ? 'selected' : ''}>${label}</option>`))
+      .join('')
+    return `<select class="form-control form-control-sm ${cssClass}" ${disabled ? 'disabled' : ''}>${options}</select>`
+  }
+
+  const ASPECT_RATIO_MODE_OPTIONS = [
+    ['off', 'Off (no correction)'],
+    ['pad', 'Pad with black bars to 16:9'],
+    ['native', 'Native (no bars, no forced 16:9)'],
+  ]
+
+  function aspectRatioModeSelectHtml(cssClass, value, disabled) {
+    const options = [`<option value="" ${value ? '' : 'selected'}>Use default</option>`]
+      .concat(ASPECT_RATIO_MODE_OPTIONS.map(([v, label]) => `<option value="${v}" ${value === v ? 'selected' : ''}>${label}</option>`))
+      .join('')
+    return `<select class="form-control form-control-sm ${cssClass}" ${disabled ? 'disabled' : ''}>${options}</select>`
+  }
+
+  function rotationBadge(likelyRotated) {
+    return likelyRotated
+      ? '<span class="badge badge-warning ml-1" title="Auto-detected: this stream\'s actual dimensions don\'t match its reported metadata, suggesting a baked-in rotation. Use Preview below to confirm the direction before saving.">⚠ possibly rotated</span>'
+      : ''
+  }
+
+  // streams carries per-stream likelyRotated flags - only present right after a fresh Discover
+  // call (see renderCameraRow), so badges/pre-filled suggestions only show up then, not when
+  // rebuilding rows from already-saved config.
+  function advancedRowHtml(opts, streams) {
+    const o = opts || {}
+    const sel = (val, want) => (val === want ? 'selected' : '')
+    const mainAvailable = !streams || !!streams.main
+    const subLikelyRotated = !!(streams && streams.sub && streams.sub.likelyRotated)
+    const mainLikelyRotated = !!(streams && streams.main && streams.main.likelyRotated)
+    // Pre-fill a starting guess when a mismatch is detected and the user hasn't already set
+    // something - direction (cw vs ccw) can't be determined from dimensions alone, hence Preview.
+    const subRotationValue = o.subRotation || (subLikelyRotated ? '90cw' : '')
+    const mainRotationValue = o.mainRotation || (mainLikelyRotated ? '90cw' : '')
+    return `
+      <td colspan="9">
+        <div class="p-2" style="background: rgba(0,0,0,0.03)">
+          <div class="form-row">
+            <div class="form-group col-md-4">
+              <label class="small">Stream Quality (HKSV recording)</label>
+              <select class="form-control form-control-sm adv-recordingStreamQuality">
+                <option value="" ${sel(o.recordingStreamQuality, '')}>Use default</option>
+                <option value="same" ${sel(o.recordingStreamQuality, 'same')}>Same as live view</option>
+                <option value="sub" ${sel(o.recordingStreamQuality, 'sub')}>Sub-stream</option>
+                <option value="main" ${sel(o.recordingStreamQuality, 'main')}>Main-stream</option>
+              </select>
+            </div>
+            <div class="form-group col-md-4">
+              <label class="small">Video Codec</label>
+              <input type="text" class="form-control form-control-sm adv-vcodec" value="${o.vcodec || ''}" placeholder="(use default)" list="vcodecOptions" />
+            </div>
+            <div class="form-group col-md-2">
+              <label class="small">Motion Timeout (sec)</label>
+              <input type="number" class="form-control form-control-sm adv-motionTimeout" value="${o.motionTimeout ?? ''}" placeholder="(default)" />
+            </div>
+            <div class="form-group col-md-2">
+              <label class="small">Prebuffer (sec)</label>
+              <input type="number" class="form-control form-control-sm adv-prebufferDuration" value="${o.prebufferDuration ?? ''}" placeholder="(default)" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-md-2">
+              <label class="small">Max Width</label>
+              <input type="number" class="form-control form-control-sm adv-maxWidth" value="${o.maxWidth ?? ''}" placeholder="(default)" />
+            </div>
+            <div class="form-group col-md-2">
+              <label class="small">Max Height</label>
+              <input type="number" class="form-control form-control-sm adv-maxHeight" value="${o.maxHeight ?? ''}" placeholder="(default)" />
+            </div>
+            <div class="form-group col-md-2">
+              <label class="small">Max FPS</label>
+              <input type="number" class="form-control form-control-sm adv-maxFPS" value="${o.maxFPS ?? ''}" placeholder="(default)" />
+            </div>
+            <div class="form-group col-md-3">
+              <label class="small">Max Bitrate (kbps)</label>
+              <input type="number" class="form-control form-control-sm adv-maxBitrate" value="${o.maxBitrate ?? ''}" placeholder="(default)" />
+            </div>
+            <div class="form-group col-md-3">
+              <div class="form-check" style="margin-top: 2rem"><input type="checkbox" class="form-check-input adv-debug" ${o.debug ? 'checked' : ''} /><label class="form-check-label small">FFmpeg debug logging</label></div>
+            </div>
+          </div>
+          <hr class="my-2" />
+          <div class="form-row">
+            <div class="form-group col-md-6">
+              <label class="small d-block">Sub-Stream Rotation ${rotationBadge(subLikelyRotated)}</label>
+              ${rotationSelectHtml('adv-subRotation', subRotationValue, false)}
+              <label class="small d-block mt-1">Sub-Stream Aspect Ratio</label>
+              ${aspectRatioModeSelectHtml('adv-subAspectRatioMode', o.subAspectRatioMode || '', false)}
+              <button type="button" class="btn btn-outline-secondary btn-sm mt-1 preview-btn" data-stream="sub">Preview</button>
+              <div class="preview-area mt-2" data-stream="sub"></div>
+            </div>
+            <div class="form-group col-md-6">
+              <label class="small d-block">Main-Stream Rotation ${rotationBadge(mainLikelyRotated)}</label>
+              ${rotationSelectHtml('adv-mainRotation', mainRotationValue, !mainAvailable)}
+              <label class="small d-block mt-1">Main-Stream Aspect Ratio</label>
+              ${aspectRatioModeSelectHtml('adv-mainAspectRatioMode', o.mainAspectRatioMode || '', !mainAvailable)}
+              <button type="button" class="btn btn-outline-secondary btn-sm mt-1 preview-btn" data-stream="main" ${mainAvailable ? '' : 'disabled'}>Preview</button>
+              <div class="preview-area mt-2" data-stream="main"></div>
+            </div>
+          </div>
+        </div>
+      </td>
+    `
+  }
+
+  async function runStreamPreview(source, channelToken, streamName, advRow) {
+    const previewArea = advRow.querySelector(`.preview-area[data-stream="${streamName}"]`)
+    const rotationSelect = advRow.querySelector(`.adv-${streamName}Rotation`)
+    const aspectRatioModeSelect = advRow.querySelector(`.adv-${streamName}AspectRatioMode`)
+    // '' (Use default) has no concrete meaning for a one-off preview frame - fall back to 'none'/'off'
+    // so the button always produces a sensible, uncorrected reference image. Note 'native' mode has
+    // no visual effect on a single still frame (it only changes which resolutions get *negotiated*
+    // downstream) - the preview looks identical to 'off', just rotated if a rotation is also set.
+    const rotation = rotationSelect.value || 'none'
+    const aspectRatioMode = aspectRatioModeSelect.value || 'off'
+    previewArea.innerHTML = '<span class="text-muted small">Loading preview...</span>'
+    try {
+      const result = await withTimeout(
+        homebridge.request('/preview', {
+          host: source.host, port: source.port, username: source.username, password: source.password,
+          channelToken, stream: streamName, rotation, aspectRatioMode,
+        }),
+        20000, 'Preview',
+      )
+      previewArea.innerHTML = `
+        <img src="data:image/jpeg;base64,${result.image}" style="max-width: 100%; max-height: 220px; border: 1px solid #ccc; display: block" />
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-1 preview-rotate">Rotate 90°</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-1 preview-refresh">Refresh</button>
+      `
+      previewArea.querySelector('.preview-rotate').addEventListener('click', () => {
+        const order = ['none', '90cw', '180', '90ccw']
+        const idx = order.indexOf(rotationSelect.value || 'none')
+        rotationSelect.value = order[(idx + 1) % order.length]
+        runStreamPreview(source, channelToken, streamName, advRow)
+      })
+      previewArea.querySelector('.preview-refresh').addEventListener('click', () => {
+        runStreamPreview(source, channelToken, streamName, advRow)
+      })
+    } catch (err) {
+      previewArea.innerHTML = `<span class="text-danger small">${err.message || String(err)}</span>`
+    }
+  }
+
+  // streams is optional (only available right after a fresh Discover call, not when rebuilding
+  // from saved config) - the quality dropdown just shows plain sub/main labels without it.
+  function renderCameraRow(source, channelToken, name, streams, opts) {
+    const o = opts || {}
+    const streamQuality = o.streamQuality || 'sub'
+    const recording = o.recording !== false
+    const audio = o.audio !== false
+    const tr = document.createElement('tr')
+    tr.dataset.key = rowKey(source.host, source.port, channelToken)
+    tr.dataset.sourceHost = source.host
+    tr.dataset.sourcePort = source.port
+    tr.dataset.sourceUsername = source.username
+    tr.dataset.sourcePassword = source.password
+    tr.dataset.channelToken = channelToken
+
+    const subLabel = (streams && streamOptionLabel(streams.sub, 'Sub')) || 'Sub-stream'
+    const mainLabel = (streams && streamOptionLabel(streams.main, 'Main')) || 'Main-stream'
+    const mainAvailable = !streams || !!streams.main
+    const anyLikelyRotated = !!(streams && ((streams.sub && streams.sub.likelyRotated) || (streams.main && streams.main.likelyRotated)))
+
+    tr.innerHTML = `
+      <td><input type="checkbox" class="camera-include" checked /></td>
+      <td class="text-monospace text-muted small align-middle">${source.host}:${source.port}</td>
+      <td class="text-monospace align-middle">${channelToken}</td>
+      <td><input type="text" class="form-control form-control-sm camera-name" value="${name}" /></td>
+      <td>
+        <select class="form-control form-control-sm camera-quality">
+          <option value="sub" ${streamQuality === 'sub' ? 'selected' : ''}>${subLabel}</option>
+          <option value="main" ${streamQuality === 'main' ? 'selected' : ''} ${mainAvailable ? '' : 'disabled'}>${mainLabel}</option>
+        </select>
+      </td>
+      <td class="align-middle"><input type="checkbox" class="camera-recording" ${recording ? 'checked' : ''} /></td>
+      <td class="align-middle"><input type="checkbox" class="camera-audio" ${audio ? 'checked' : ''} /></td>
+      <td class="align-middle">
+        <button type="button" class="btn btn-outline-secondary btn-sm camera-advanced-toggle">&#9662;</button>
+        ${anyLikelyRotated ? '<span class="badge badge-warning ml-1" title="Possible rotation detected - check the Advanced panel">&#9888;</span>' : ''}
+      </td>
+      <td class="align-middle"><button type="button" class="btn btn-outline-danger btn-sm camera-remove">&times;</button></td>
+    `
+    tr.querySelector('.camera-remove').addEventListener('click', () => {
+      const advRow = tr.nextElementSibling
+      if (advRow && advRow.classList.contains('camera-advanced-row')) advRow.remove()
+      tr.remove()
+    })
+
+    const advRow = document.createElement('tr')
+    advRow.className = 'camera-advanced-row'
+    advRow.style.display = 'none'
+    advRow.innerHTML = advancedRowHtml(o, streams)
+    advRow.querySelectorAll('.preview-btn').forEach((btn) => {
+      btn.addEventListener('click', () => runStreamPreview(source, channelToken, btn.dataset.stream, advRow))
+    })
+
+    tr.querySelector('.camera-advanced-toggle').addEventListener('click', () => {
+      advRow.style.display = advRow.style.display === 'none' ? '' : 'none'
+    })
+
+    tr._advRow = advRow
+    return tr
+  }
+
+  function readAdvancedFromRow(tr) {
+    const advRow = tr._advRow || tr.nextElementSibling
+    if (!advRow) return {}
+    const num = cls => {
+      const el = advRow.querySelector(`.adv-${cls}`)
+      if (!el || el.value === '') return undefined
+      return Number.parseInt(el.value, 10)
+    }
+    const result = {}
+    const recordingStreamQuality = advRow.querySelector('.adv-recordingStreamQuality').value
+    if (recordingStreamQuality) result.recordingStreamQuality = recordingStreamQuality
+    const vcodec = advRow.querySelector('.adv-vcodec').value.trim()
+    if (vcodec) result.vcodec = vcodec
+    for (const key of ['motionTimeout', 'prebufferDuration', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate']) {
+      const v = num(key)
+      if (v !== undefined) result[key] = v
+    }
+    if (advRow.querySelector('.adv-debug').checked) result.debug = true
+    const subRotation = advRow.querySelector('.adv-subRotation').value
+    if (subRotation) result.subRotation = subRotation
+    const subAspectRatioMode = advRow.querySelector('.adv-subAspectRatioMode').value
+    if (subAspectRatioMode) result.subAspectRatioMode = subAspectRatioMode
+    const mainRotationEl = advRow.querySelector('.adv-mainRotation')
+    if (mainRotationEl.value) result.mainRotation = mainRotationEl.value
+    const mainAspectRatioModeEl = advRow.querySelector('.adv-mainAspectRatioMode')
+    if (mainAspectRatioModeEl && mainAspectRatioModeEl.value) result.mainAspectRatioMode = mainAspectRatioModeEl.value
+    return result
+  }
+
+  async function discover() {
+    const host = document.getElementById('fHost').value.trim()
+    const port = Number.parseInt(document.getElementById('fPort').value, 10) || 8000
+    const username = document.getElementById('fUsername').value.trim()
+    const password = document.getElementById('fPassword').value
+
+    if (!host || !username || !password) {
+      homebridge.toast.error('Host, username and password are required.', 'Missing fields')
+      return
+    }
+
+    homebridge.showSpinner()
+    try {
+      const channels = await withTimeout(homebridge.request('/discover', { host, port, username, password }), 20000, 'Discovery')
+      const body = document.getElementById('camerasBody')
+
+      channels.forEach((ch) => {
+        const key = rowKey(ch.sourceHost, ch.sourcePort, ch.channelToken)
+        const existingRow = body.querySelector(`tr[data-key="${key}"]`)
+        const priorName = existingRow ? existingRow.querySelector('.camera-name').value : ch.name
+        const priorOpts = existingRow
+          ? {
+              streamQuality: existingRow.querySelector('.camera-quality').value,
+              recording: existingRow.querySelector('.camera-recording').checked,
+              audio: existingRow.querySelector('.camera-audio').checked,
+              ...readAdvancedFromRow(existingRow),
+            }
+          : undefined
+        const priorAdvVisible = existingRow && existingRow._advRow && existingRow._advRow.style.display !== 'none'
+        const newRow = renderCameraRow(
+          { host: ch.sourceHost, port: ch.sourcePort, username, password },
+          ch.channelToken, priorName, { sub: ch.sub, main: ch.main }, priorOpts,
+        )
+        if (priorAdvVisible) newRow._advRow.style.display = ''
+        if (existingRow) {
+          const oldAdv = existingRow.nextElementSibling
+          if (oldAdv && oldAdv.classList.contains('camera-advanced-row')) oldAdv.remove()
+          existingRow.replaceWith(newRow)
+        } else {
+          body.appendChild(newRow)
+        }
+        newRow.after(newRow._advRow)
+      })
+
+      document.getElementById('camerasCard').style.display = ''
+      document.getElementById('saveBtn').style.display = ''
+
+      if (channels.length === 0) {
+        homebridge.toast.error('No channels found - check host/credentials.', 'Discovery')
+      } else {
+        homebridge.toast.success(`Found ${channels.length} camera(s) at ${host}. Add another device above, or save below.`, 'Discovery')
+      }
+    } catch (err) {
+      homebridge.toast.error(err.message || String(err), 'Discovery failed')
+    } finally {
+      homebridge.hideSpinner()
+    }
+  }
+
+  // Homebridge restarting doesn't happen automatically after a save - platform config only takes
+  // effect on next restart. Also guards against the iframe<->parent bridge call hanging silently
+  // (seen in practice: updatePluginConfig/savePluginConfig can fail to resolve even though the
+  // config write itself succeeds) by racing against a timeout so the spinner can never get stuck
+  // forever - if it fires, the save very likely still went through; check by reopening settings.
+  function withTimeout(promise, ms, label) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s - it may have still completed; reopen settings to check, and restart Homebridge to apply it.`)), ms)),
+    ])
+  }
+
+  // Only stages the change (updatePluginConfig) - doesn't write to disk itself. Homebridge UI's
+  // own native "Save" button (in the modal footer, below this custom page) does that, the same
+  // way it would for a plain schema-form plugin. One less risky async call in our own code, and
+  // one less thing to duplicate/get wrong versus Homebridge's own well-tested save path.
+  async function applyChanges() {
+    homebridge.showSpinner()
+    try {
+      const cameras = []
+      const sourcesByKey = new Map()
+
+      document.querySelectorAll('#camerasBody > tr:not(.camera-advanced-row)').forEach((tr) => {
+        const include = tr.querySelector('.camera-include').checked
+        const sourceHost = tr.dataset.sourceHost
+        const sourcePort = Number.parseInt(tr.dataset.sourcePort, 10)
+        const sourceKey = `${sourceHost}:${sourcePort}`
+        sourcesByKey.set(sourceKey, {
+          host: sourceHost,
+          port: sourcePort,
+          username: tr.dataset.sourceUsername,
+          password: tr.dataset.sourcePassword,
+        })
+        if (!include) return
+        cameras.push({
+          sourceHost,
+          sourcePort,
+          channelToken: tr.dataset.channelToken,
+          name: tr.querySelector('.camera-name').value.trim(),
+          streamQuality: tr.querySelector('.camera-quality').value,
+          recording: tr.querySelector('.camera-recording').checked,
+          audio: tr.querySelector('.camera-audio').checked,
+          ...readAdvancedFromRow(tr),
+        })
+      })
+
+      const config = {
+        platform: 'Camera-ONVIF',
+        name: loadedConfig.name || 'Camera ONVIF',
+        sources: [...sourcesByKey.values()],
+        defaults: readDefaultsForm(),
+        cameras,
+      }
+      if (loadedConfig.porthttp) config.porthttp = loadedConfig.porthttp
+      if (loadedConfig.localhttp) config.localhttp = loadedConfig.localhttp
+
+      await withTimeout(homebridge.updatePluginConfig([config]), 15000, 'Applying changes')
+      document.getElementById('applyHint').style.display = ''
+      homebridge.toast.success('Now click Save (below) to write this to disk, then restart Homebridge.', 'Applied')
+    } catch (err) {
+      homebridge.toast.error(err.message || String(err), 'Apply failed')
+    } finally {
+      homebridge.hideSpinner()
+    }
+  }
+
+  document.getElementById('scanBtn').addEventListener('click', scanNetwork)
+  document.getElementById('discoverBtn').addEventListener('click', discover)
+  document.getElementById('saveBtn').addEventListener('click', applyChanges)
+
+  ;(async () => {
+    homebridge.showSpinner()
+    try {
+      const config = await loadExistingConfig()
+      loadedConfig = config
+      fillDefaultsForm(config.defaults)
+      const sourcesByHostPort = Object.fromEntries(
+        (config.sources || []).map(s => [`${s.host}:${s.port}`, s]),
+      )
+      if (config.cameras && config.cameras.length) {
+        const body = document.getElementById('camerasBody')
+        config.cameras.forEach((cam) => {
+          const source = sourcesByHostPort[`${cam.sourceHost}:${cam.sourcePort}`] || {
+            host: cam.sourceHost, port: cam.sourcePort, username: '', password: '',
+          }
+          const row = renderCameraRow(source, cam.channelToken, cam.name, undefined, cam)
+          body.appendChild(row)
+          body.appendChild(row._advRow)
+        })
+        document.getElementById('camerasCard').style.display = ''
+        document.getElementById('saveBtn').style.display = ''
+      }
+    } catch (err) {
+      homebridge.toast.error(err.message || String(err), 'Failed to load current config')
+    } finally {
+      homebridge.hideSpinner()
+    }
+  })()
+</script>

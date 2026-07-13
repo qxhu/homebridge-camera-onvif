@@ -1,0 +1,50 @@
+{
+  "name": "homebridge-camera-onvif",
+  "displayName": "Homebridge Camera ONVIF",
+  "type": "module",
+  "version": "0.1.0",
+  "description": "ONVIF-native camera bridge for Homebridge - auto-discovers channels and drives HKSV motion via ONVIF Events instead of a static RTSP config + external webhook/MQTT trigger. Streaming/recording delegate code adapted from @homebridge-plugins/homebridge-camera-ffmpeg.",
+  "license": "Apache-2.0",
+  "author": "qxhu",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qxhu/homebridge-camera-onvif.git"
+  },
+  "bugs": {
+    "url": "https://github.com/qxhu/homebridge-camera-onvif/issues"
+  },
+  "homepage": "https://github.com/qxhu/homebridge-camera-onvif#readme",
+  "keywords": [
+    "homebridge-plugin",
+    "camera",
+    "onvif",
+    "homebridge"
+  ],
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "config.schema.json",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "homebridge": "^1.9.0 || ^2.0.0",
+    "node": "^20 || ^22 || ^24"
+  },
+  "scripts": {
+    "build": "tsc && npm run plugin-ui",
+    "plugin-ui": "mkdir -p dist/homebridge-ui/public && cp src/homebridge-ui/public/index.html dist/homebridge-ui/public/index.html",
+    "watch": "npm run build && npm link && nodemon"
+  },
+  "dependencies": {
+    "@homebridge/camera-utils": "^3.0.0",
+    "@homebridge/plugin-ui-utils": "^2.1.0",
+    "onvif": "^0.8.1",
+    "pick-port": "^2.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "homebridge": "^1.11.0",
+    "typescript": "^5.9.2"
+  }
+}
