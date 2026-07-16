@@ -12,6 +12,15 @@ export interface MotionEvent {
   active: boolean
 }
 
+class OnvifEventError extends Error {
+  constructor(operation: string, cause: unknown) {
+    const message = cause instanceof Error ? cause.message : String(cause)
+    super(`${operation} failed: ${message}`)
+    this.name = 'OnvifEventError'
+    this.cause = cause
+  }
+}
+
 const TOPIC_KIND: Array<{ match: RegExp, kind: MotionEventKind }> = [
   { match: /CellMotionDetector/i, kind: 'motion' },
   { match: /PeopleDetect/i, kind: 'person' },
@@ -96,7 +105,7 @@ export class OnvifEventWatcher {
   private subscribeAndPull(): Promise<void> {
     return new Promise((resolve, reject) => {
       this.cam.createPullPointSubscription((err: Error) => {
-        if (err) return reject(err)
+        if (err) return reject(new OnvifEventError('createPullPointSubscription', err))
         this.log.info('ONVIF PullPoint subscription created')
         this.pullLoop().then(resolve).catch(reject)
       })
@@ -109,7 +118,7 @@ export class OnvifEventWatcher {
     while (!this.stopped) {
       const res: any = await new Promise((resolve, reject) => {
         this.cam.pullMessages({ messageLimit: 50, timeout: EVENT_PULL_TIMEOUT_MS }, (err: Error, result: any) => {
-          if (err) reject(err)
+          if (err) reject(new OnvifEventError('pullMessages', err))
           else resolve(result)
         })
       })
