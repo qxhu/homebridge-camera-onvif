@@ -80,12 +80,12 @@
         "liveAudioCodec": {
           "title": "Live Audio Codec",
           "type": "string",
-          "default": "opus",
+          "default": "aac_eld",
           "oneOf": [
-            { "title": "Opus (recommended for live view)", "enum": ["opus"] },
-            { "title": "AAC-ELD (legacy fallback)", "enum": ["aac_eld"] }
+            { "title": "AAC-ELD (recommended)", "enum": ["aac_eld"] },
+            { "title": "Opus (experimental fallback)", "enum": ["opus"] }
           ],
-          "description": "JSON-only live-view audio codec. Opus honors HomeKit's requested packet duration and is less prone to choppy live audio; HKSV recording still uses AAC-LC."
+          "description": "JSON-only live-view audio codec. AAC-ELD matches the upstream Homebridge camera path; live audio timestamps are regenerated before encoding. HKSV recording still uses AAC-LC."
         },
         "vcodec": {
           "title": "Video Codec",

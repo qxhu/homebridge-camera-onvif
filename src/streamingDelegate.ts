@@ -61,7 +61,7 @@ function buildResolutionList(aspectRatio?: number): Array<[number, number, numbe
   return resolutions
 }
 
-function buildLiveAudioCodecs(preferredCodec: 'opus' | 'aac_eld' = 'opus'): AudioStreamingCodec[] {
+function buildLiveAudioCodecs(preferredCodec: 'opus' | 'aac_eld' = 'aac_eld'): AudioStreamingCodec[] {
   const type = preferredCodec === 'aac_eld'
     ? AudioStreamingCodecType.AAC_ELD
     : AudioStreamingCodecType.OPUS
