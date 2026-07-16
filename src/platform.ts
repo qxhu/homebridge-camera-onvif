@@ -264,6 +264,7 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
         videoAspectRatio,
         recordingAspectRatio,
         packetSize: this.resolveSetting(override, 'packetSize', undefined),
+        liveAudioCodec: this.resolveSetting(override, 'liveAudioCodec', 'opus'),
         mapvideo: this.resolveSetting(override, 'mapvideo', undefined),
         mapaudio: this.resolveSetting(override, 'mapaudio', undefined),
       },

@@ -50,6 +50,7 @@ export type RotationCorrection = 'none' | '90cw' | '90ccw' | '180'
 // into a 16:9 box undershoots one dimension (e.g. a 3.56:1 source scaled to fit 1280x720 produces
 // 1280x360, not 1280x720) - 'native' avoids the mismatch structurally instead of papering over it.
 export type AspectRatioMode = 'off' | 'pad' | 'native'
+export type LiveAudioCodec = 'opus' | 'aac_eld'
 
 // Settings that can be set once in `defaults` (applies to every camera) and overridden per-camera.
 // A camera's own value always wins; falls back to `defaults`, then a built-in default in platform.ts.
@@ -94,6 +95,9 @@ export interface AdvancedStreamSettings {
   encoderOptions?: string // raw ffmpeg encoder flags, e.g. "-preset ultrafast -tune zerolatency"
   videoFilter?: string // comma-delimited ffmpeg video filters
   packetSize?: number // must be a multiple of 188; lower if audio/video is choppy
+  // HomeKit live-view audio. Opus is the default because HomeKit is sensitive to live-audio packet
+  // duration; the Opus encoder can honor the requested packet_time directly.
+  liveAudioCodec?: LiveAudioCodec
   mapvideo?: string // ffmpeg -map for the video stream
   mapaudio?: string // ffmpeg -map for the audio stream
 }
@@ -160,6 +164,7 @@ export interface VideoConfig {
   forceMax?: boolean
   vcodec?: string
   packetSize?: number
+  liveAudioCodec?: LiveAudioCodec
   videoFilter?: string
   // Separate video filter for HKSV recording, e.g. when recordingSource points at a different
   // physical stream than live view and that stream needs a different rotation correction. Falls

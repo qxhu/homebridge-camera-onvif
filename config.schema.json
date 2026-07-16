@@ -4,7 +4,7 @@
   "singular": true,
   "customUi": true,
   "customUiPath": "./dist/homebridge-ui",
-  "headerDisplay": "ONVIF-native camera bridge — auto-discovers channels from one or more ONVIF NVRs/cameras and drives HomeKit Secure Video motion recording from real ONVIF events. Use the settings page's Discover Cameras button (repeat once per device) rather than hand-editing the fields below. A few rarer options (encoderOptions, videoFilter, packetSize, mapvideo/mapaudio, rtspTransport, analyzeDuration, probeSize) aren't in the settings page UI - add them directly here, per-camera or under \"defaults\", if you need them.",
+  "headerDisplay": "ONVIF-native camera bridge — auto-discovers channels from one or more ONVIF NVRs/cameras and drives HomeKit Secure Video motion recording from real ONVIF events. Use the settings page's Discover Cameras button (repeat once per device) rather than hand-editing the fields below. A few rarer options (encoderOptions, videoFilter, packetSize, liveAudioCodec, mapvideo/mapaudio, rtspTransport, analyzeDuration, probeSize) aren't in the settings page UI - add them directly here, per-camera or under \"defaults\", if you need them.",
   "schema": {
     "name": {
       "title": "Name",
@@ -76,6 +76,16 @@
           "title": "Enable audio",
           "type": "boolean",
           "default": true
+        },
+        "liveAudioCodec": {
+          "title": "Live Audio Codec",
+          "type": "string",
+          "default": "opus",
+          "oneOf": [
+            { "title": "Opus (recommended for live view)", "enum": ["opus"] },
+            { "title": "AAC-ELD (legacy fallback)", "enum": ["aac_eld"] }
+          ],
+          "description": "JSON-only live-view audio codec. Opus honors HomeKit's requested packet duration and is less prone to choppy live audio; HKSV recording still uses AAC-LC."
         },
         "vcodec": {
           "title": "Video Codec",
@@ -229,6 +239,15 @@
           "audio": {
             "title": "Enable audio",
             "type": "boolean"
+          },
+          "liveAudioCodec": {
+            "title": "Live Audio Codec",
+            "type": "string",
+            "oneOf": [
+              { "title": "Use default", "enum": [""] },
+              { "title": "Opus", "enum": ["opus"] },
+              { "title": "AAC-ELD", "enum": ["aac_eld"] }
+            ]
           },
           "vcodec": {
             "title": "Video Codec",
@@ -405,6 +424,7 @@
         "defaults.recordingStreamQuality",
         "defaults.recording",
         "defaults.audio",
+        "defaults.liveAudioCodec",
         "defaults.vcodec",
         "defaults.maxWidth",
         "defaults.maxHeight",

@@ -1,4 +1,4 @@
-import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
+import type { API, AudioRecordingCodec, AudioStreamingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
 
 import { PickPortOptions, CameraConfig, ResolutionInfo, SessionInfo, VideoConfig, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 import type { Logger } from './logger.js'
@@ -59,6 +59,19 @@ function buildResolutionList(aspectRatio?: number): Array<[number, number, numbe
   })
   resolutions.push([320, 240, 15]) // Apple Watch requires this exact configuration regardless of source shape
   return resolutions
+}
+
+function buildLiveAudioCodecs(preferredCodec: 'opus' | 'aac_eld' = 'opus'): AudioStreamingCodec[] {
+  const type = preferredCodec === 'aac_eld'
+    ? AudioStreamingCodecType.AAC_ELD
+    : AudioStreamingCodecType.OPUS
+
+  return [{
+    type,
+    // HAP's generated camera config requires 16 and 24 kHz support for OPUS/AAC-ELD.
+    samplerate: [AudioStreamingSamplerate.KHZ_16, AudioStreamingSamplerate.KHZ_24],
+    audioChannels: 1,
+  }]
 }
 
 export class StreamingDelegate implements CameraStreamingDelegate {
@@ -134,14 +147,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         },
         audio: {
           twoWayAudio: !!this.videoConfig.returnAudioTarget,
-          codecs: [
-            {
-              type: AudioStreamingCodecType.AAC_ELD,
-              samplerate: AudioStreamingSamplerate.KHZ_16,
-              /* type: AudioStreamingCodecType.OPUS,
-              samplerate: AudioStreamingSamplerate.KHZ_24 */
-            },
-          ],
+          codecs: buildLiveAudioCodecs(this.videoConfig.liveAudioCodec),
         },
       },
       recording: !this.recording ? undefined : {
@@ -417,12 +423,14 @@ export class StreamingDelegate implements CameraStreamingDelegate {
             + (request.audio.codec === AudioStreamingCodecType.OPUS
               ? ' -codec:a libopus'
               + ' -application lowdelay'
+              + ` -frame_duration ${request.audio.packet_time}`
               : ' -codec:a libfdk_aac'
                 + ' -profile:a aac_eld')
             } -flags +global_header`
             + ` -f null`
             + ` -ar ${request.audio.sample_rate}k`
             + ` -b:a ${request.audio.max_bit_rate}k`
+            + ` -bufsize ${request.audio.max_bit_rate * 4}k`
             + ` -ac ${request.audio.channel
             } -payload_type ${request.audio.pt}`
 
