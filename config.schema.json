@@ -197,6 +197,11 @@
             "required": true,
             "description": "Name shown in the Home app."
           },
+          "homekitId": {
+            "title": "HomeKit Identity Suffix",
+            "type": "string",
+            "description": "Leave blank normally. Set only to intentionally create a new HomeKit accessory identity after Apple Home retains broken camera state."
+          },
           "streamQuality": {
             "title": "Stream Quality (live view)",
             "type": "string",

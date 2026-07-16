@@ -464,6 +464,8 @@
     tr.dataset.sourcePort = source.port
     tr.dataset.sourceUsername = source.username
     tr.dataset.sourcePassword = source.password
+    // Preserve JSON-only identity overrides when the custom UI rebuilds the camera list.
+    tr.dataset.homekitId = o.homekitId || ''
     tr.dataset.channelToken = channelToken
 
     const subLabel = (streams && streamOptionLabel(streams.sub, 'Sub')) || 'Sub-stream'
@@ -634,7 +636,7 @@
           password: tr.dataset.sourcePassword,
         })
         if (!include) return
-        cameras.push({
+        const camera = {
           sourceHost,
           sourcePort,
           channelToken: tr.dataset.channelToken,
@@ -643,7 +645,9 @@
           recording: tr.querySelector('.camera-recording').checked,
           audio: tr.querySelector('.camera-audio').checked,
           ...readAdvancedFromRow(tr),
-        })
+        }
+        if (tr.dataset.homekitId) camera.homekitId = tr.dataset.homekitId
+        cameras.push(camera)
       })
 
       const config = {
