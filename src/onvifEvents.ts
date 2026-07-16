@@ -82,6 +82,12 @@ export class OnvifEventWatcher {
         await this.subscribeAndPull()
       } catch (err: any) {
         this.log.warn(`ONVIF events error, retrying: ${err.message || err}`)
+        // Without this, a failed subscription is never terminated device-side before the next
+        // createPullPointSubscription call - dangling subscriptions can accumulate on the camera
+        // and are a documented cause of recurring SOAP faults (mirrors reolink_aio's own recovery
+        // pattern: unsubscribe-then-retry on any subscribe error). Best-effort only - there may be
+        // nothing to unsubscribe from yet, which is fine.
+        await new Promise<void>(resolve => this.cam.unsubscribe(() => resolve()))
         await new Promise(r => setTimeout(r, EVENT_PULL_INTERVAL_MS))
       }
     }

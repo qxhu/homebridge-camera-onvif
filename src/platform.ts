@@ -293,9 +293,14 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
 
     for (const channel of channels) {
       const cameraConfig = this.buildCameraConfig(channel)
+      const override = this.config.cameras?.find(c =>
+        c.sourceHost === channel.sourceHost && c.sourcePort === channel.sourcePort && c.channelToken === channel.channelToken)
       // UUID includes the source host so identically-named channels from different devices
       // (or a rediscovered channel with the same token on a different device) can't collide.
-      const uuid = this.api.hap.uuid.generate(`${channel.sourceHost}:${channel.sourcePort}#${channel.channelToken}`)
+      // homekitId intentionally opts one camera into a fresh HomeKit identity when Apple Home
+      // has retained broken controller state for the otherwise stable source/channel pair.
+      const identity = `${channel.sourceHost}:${channel.sourcePort}#${channel.channelToken}${override?.homekitId ? `#${override.homekitId}` : ''}`
+      const uuid = this.api.hap.uuid.generate(identity)
       this.cameraConfigs.set(uuid, cameraConfig)
       this.channelToUuid.set(channelKey(channel.sourceHost, channel.sourcePort, channel.channelToken), uuid)
     }

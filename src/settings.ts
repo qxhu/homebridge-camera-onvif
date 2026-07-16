@@ -116,6 +116,9 @@ export interface OnvifPlatformConfig {
     sourcePort: number
     channelToken: string
     name: string
+    // Optional stable suffix that deliberately creates a new HomeKit accessory identity for this
+    // camera. Use only when Apple Home has retained broken state for an otherwise unchanged source.
+    homekitId?: string
   } & AdvancedStreamSettings>
   porthttp?: number // kept as a manual-test fallback alongside ONVIF eventing
   localhttp?: boolean
