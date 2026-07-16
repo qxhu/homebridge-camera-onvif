@@ -11,7 +11,6 @@ import type { Mp4Session } from './settings.js'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { env } from 'node:process'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
@@ -180,34 +179,34 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     // Enhanced reason code diagnostics for HKSV debugging
     switch (reason) {
       case 0:
-        this.log.info(`✅ HKSV: Recording ended normally (reason 0)`, this.cameraName)
+        this.log.info(`HKSV: Recording ended normally (reason 0)`, this.cameraName)
         break
       case 1:
-        this.log.warn(`⚠️ HKSV: Recording ended due to generic error (reason 1)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to generic error (reason 1)`, this.cameraName)
         break
       case 2:
-        this.log.warn(`⚠️ HKSV: Recording ended due to network issues (reason 2)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to network issues (reason 2)`, this.cameraName)
         break
       case 3:
-        this.log.warn(`⚠️ HKSV: Recording ended due to insufficient resources (reason 3)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to insufficient resources (reason 3)`, this.cameraName)
         break
       case 4:
-        this.log.warn(`⚠️ HKSV: Recording ended due to HomeKit busy (reason 4)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to HomeKit busy (reason 4)`, this.cameraName)
         break
       case 5:
-        this.log.warn(`⚠️ HKSV: Recording ended due to insufficient buffer space (reason 5)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to insufficient buffer space (reason 5)`, this.cameraName)
         break
       case 6:
-        this.log.warn(`❌ HKSV: Recording ended due to STREAM FORMAT INCOMPATIBILITY (reason 6) - Check H.264 parameters!`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to stream format incompatibility (reason 6) - check H.264 parameters`, this.cameraName)
         break
       case 7:
-        this.log.warn(`⚠️ HKSV: Recording ended due to maximum recording time exceeded (reason 7)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to maximum recording time exceeded (reason 7)`, this.cameraName)
         break
       case 8:
-        this.log.warn(`⚠️ HKSV: Recording ended due to HomeKit storage full (reason 8)`, this.cameraName)
+        this.log.warn(`HKSV: Recording ended due to HomeKit storage full (reason 8)`, this.cameraName)
         break
       default:
-        this.log.warn(`❓ HKSV: Unknown reason ${reason}`, this.cameraName)
+        this.log.warn(`HKSV: Unknown reason ${reason}`, this.cameraName)
     }
 
     // Abort the stream generator
@@ -443,34 +442,28 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       )
       
       const cp = spawn(ffmpegPath, args, {
-        env, 
+        env,
         stdio: ['pipe', 'pipe', 'pipe']
       })
-      let processKilledIntentionally = false
-      
+
       // Optimized MP4 generator
       async function* generator() {
         if (!cp.stdout) throw new Error('FFmpeg stdout unavailable')
-        
+
         while (true) {
-          try {
-            const header = await readLength(cp.stdout, 8)
-            const length = header.readInt32BE(0) - 8
-            const type = header.slice(4).toString()
-            
-            if (length < 0 || length > 50 * 1024 * 1024) { // Max 50MB
-              throw new Error(`Invalid MP4 box: ${length}B for ${type}`)
-            }
-            
-            const data = await readLength(cp.stdout, length)
-            yield { header, length, type, data }
-          } catch (error) {
-            if (!processKilledIntentionally) throw error
-            break
+          const header = await readLength(cp.stdout, 8)
+          const length = header.readInt32BE(0) - 8
+          const type = header.slice(4).toString()
+
+          if (length < 0 || length > 50 * 1024 * 1024) { // Max 50MB
+            throw new Error(`Invalid MP4 box: ${length}B for ${type}`)
           }
+
+          const data = await readLength(cp.stdout, length)
+          yield { header, length, type, data }
         }
       }
-      
+
       // Minimal stderr handling
       if (cp.stderr) {
         cp.stderr.on('data', (data) => {
@@ -480,29 +473,18 @@ export class RecordingDelegate implements CameraRecordingDelegate {
           }
         })
       }
-      
+
       cp.on('spawn', () => {
         resolve({ generator: generator(), cp })
       })
 
       cp.on('error', reject)
-      
+
       cp.on('exit', (code) => {
-        if (code !== 0 && !processKilledIntentionally && code !== 255) {
+        if (code !== 0 && code !== 255) {
           this.log.warn(`FFmpeg exited with code ${code}`, this.cameraName)
         }
       })
-      
-      // Fast cleanup
-      const cleanup = () => {
-        processKilledIntentionally = true
-        if (cp && !cp.killed) {
-          cp.kill('SIGTERM')
-          setTimeout(() => cp.killed || cp.kill('SIGKILL'), 2000)
-        }
-      }
-      
-      ;(cp as any).cleanup = cleanup
     })
   }
 }

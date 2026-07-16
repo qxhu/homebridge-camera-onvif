@@ -94,7 +94,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.log.debug(this.prebuffer ? 'Prebuffering on' : 'prebuffering off')
 
     api.on(APIEvent.SHUTDOWN, () => {
-      for (const session in this.ongoingSessions) {
+      for (const session of this.ongoingSessions.keys()) {
         this.stopStream(session)
       }
     })

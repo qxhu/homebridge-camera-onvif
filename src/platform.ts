@@ -49,6 +49,9 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
     // didFinishLaunching() once discovery resolves. configureAccessory() may
     // fire before that; cached accessories are just stashed until then.
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
+    api.on(APIEvent.SHUTDOWN, () => {
+      for (const watcher of this.eventWatchers) watcher.stop()
+    })
   }
 
   setupAccessory(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
