@@ -53,6 +53,13 @@ export interface StreamInfo {
   codec: string
 }
 
+export interface DeviceInformation {
+  manufacturer?: string
+  model?: string
+  firmwareRevision?: string
+  serialNumber?: string
+}
+
 // Compares ONVIF's declared resolution against the stream's actual encoded dimensions by briefly
 // connecting with ffmpeg and reading its input-analysis log line ("Stream #0:0: Video: ..., WxH")
 // - no output is configured, so ffmpeg errors out right after printing it, which is enough. This
@@ -103,6 +110,7 @@ export interface DiscoveredChannel {
   // unique - two separate standalone cameras can both report "000" for their one channel.
   sourceHost: string
   sourcePort: number
+  deviceInformation: DeviceInformation
   // ONVIF video source token, e.g. "000" - this is what event `source` fields reference,
   // scoped to sourceHost/sourcePort.
   channelToken: string
@@ -152,6 +160,25 @@ export async function discoverChannels(log: Logger, source: OnvifSource): Promis
 
   log.info(`ONVIF connected to ${source.host}:${port}, ${cam.profiles.length} profiles found`)
 
+  // GetDeviceInformation describes the physical NVR/camera once for all of its channels. A few
+  // ONVIF implementations omit this optional endpoint, so keep channel discovery functional and
+  // fall back to source/channel metadata in platform.ts when it is unavailable.
+  const deviceInformation: DeviceInformation = await new Promise(resolve => {
+    cam.getDeviceInformation((err: Error | null, info: any) => {
+      if (err || !info) {
+        if (err) log.debug(`ONVIF device metadata unavailable for ${source.host}:${port}: ${err.message || err}`)
+        resolve({})
+        return
+      }
+      resolve({
+        manufacturer: info.manufacturer ?? info.Manufacturer,
+        model: info.model ?? info.Model,
+        firmwareRevision: info.firmwareVersion ?? info.FirmwareVersion,
+        serialNumber: info.serialNumber ?? info.SerialNumber,
+      })
+    })
+  })
+
   // ONVIF's GetStreamUri returns a bare RTSP URL with no credentials - ONVIF's own SOAP layer
   // authenticates separately (WS-Security) from the plain RTSP the stream itself is served over,
   // which needs its own Basic/Digest auth via the URL. Without this, ffmpeg gets a 401 from the
@@ -194,6 +221,7 @@ export async function discoverChannels(log: Logger, source: OnvifSource): Promis
     channels.push({
       sourceHost: source.host,
       sourcePort: port,
+      deviceInformation,
       channelToken,
       name,
       main: main

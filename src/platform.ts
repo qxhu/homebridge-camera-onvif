@@ -231,8 +231,14 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
 
     return {
       name,
-      manufacturer: 'ONVIF',
-      model: `${stream.resolution.width}x${stream.resolution.height} (${stream.codec})`,
+      manufacturer: channel.deviceInformation.manufacturer || 'ONVIF',
+      model: channel.deviceInformation.model
+        ? `${channel.deviceInformation.model} (${stream.resolution.width}x${stream.resolution.height} ${stream.codec})`
+        : `ONVIF Camera (${stream.resolution.width}x${stream.resolution.height} ${stream.codec})`,
+      // A single NVR can expose multiple channels but only one device serial. Add the channel to
+      // make each HomeKit accessory's serial distinct while retaining the physical device ID.
+      serialNumber: `${channel.deviceInformation.serialNumber || `${channel.sourceHost}:${channel.sourcePort}`}#${channel.channelToken}`,
+      firmwareRevision: channel.deviceInformation.firmwareRevision || version,
       motion: true,
       motionTimeout: this.resolveSetting(override, 'motionTimeout', 15),
       videoConfig: {
