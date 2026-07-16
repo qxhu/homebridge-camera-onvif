@@ -14,6 +14,7 @@ import { pickPort } from 'pick-port'
 
 import { FfmpegProcess } from './ffmpeg.js'
 import { RecordingDelegate } from './recordingDelegate.js'
+import { redactUrlCredentials } from './redact.js'
 
 export interface ActiveSession {
   mainProcess?: FfmpegProcess
@@ -216,7 +217,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       + ` -hide_banner`
       + ` -loglevel error`
 
-      this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
+      this.log.debug(`Snapshot command: ${this.videoProcessor} ${redactUrlCredentials(ffmpegArgs)}`, this.cameraName, this.videoConfig.debug)
       const ffmpeg = spawn(this.videoProcessor, ffmpegArgs.split(/\s+/), { env })
 
       let snapshotBuffer = Buffer.alloc(0)

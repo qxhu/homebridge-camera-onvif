@@ -11,6 +11,7 @@ import os from 'node:os'
 import { env } from 'node:process'
 import readline from 'node:readline'
 import { FfmpegProgress } from './settings.js'
+import { redactUrlCredentials } from './redact.js'
 
 export class FfmpegProcess {
   private readonly process: ChildProcessWithoutNullStreams
@@ -18,7 +19,7 @@ export class FfmpegProcess {
   readonly stdin: Writable
 
   constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: string, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
-    log.debug(`Stream command: ${videoProcessor} ${ffmpegArgs}`, cameraName, debug)
+    log.debug(`Stream command: ${videoProcessor} ${redactUrlCredentials(ffmpegArgs)}`, cameraName, debug)
 
     let started = false
     const startTime = Date.now()

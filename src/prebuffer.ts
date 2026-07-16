@@ -10,6 +10,7 @@ import { createServer } from 'node:net'
 import { env } from 'node:process'
 
 import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
+import { redactUrlCredentials } from './redact.js'
 import { PrebufferFmp4, Mp4Session, defaultPrebufferDuration } from './settings.js'
 
 export let prebufferSession: Mp4Session
@@ -110,7 +111,7 @@ export class PreBuffer {
     args.push(...this.ffmpegInput.split(' '))
     args.push(...ffmpegOutput)
 
-    this.log.info(`${this.ffmpegPath} ${args.join(' ')}`, this.cameraName)
+    this.log.info(`${this.ffmpegPath} ${redactUrlCredentials(args.join(' '))}`, this.cameraName)
 
     const debug = false
 
