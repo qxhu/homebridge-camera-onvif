@@ -13,8 +13,6 @@ import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
 import { redactUrlCredentials } from './redact.js'
 import { PrebufferFmp4, Mp4Session, defaultPrebufferDuration } from './settings.js'
 
-export let prebufferSession: Mp4Session
-
 export class PreBuffer {
   prebufferFmp4: Array<PrebufferFmp4> = []
   events = new EventEmitter()
@@ -31,6 +29,8 @@ export class PreBuffer {
   // Configurable per-camera (settings.ts VideoConfig.prebufferDuration), not upstream - the
   // ffmpeg plugin hardcodes this at defaultPrebufferDuration (15s).
   private readonly prebufferDurationMs: number
+  private session?: Mp4Session
+  private startPromise?: Promise<Mp4Session>
   // private process: ChildProcessWithoutNullStreams;
 
   constructor(log: Logger, ffmpegInput: string, cameraName: string, videoProcessor: string, prebufferDurationMs: number = defaultPrebufferDuration) {
@@ -42,9 +42,19 @@ export class PreBuffer {
   }
 
   async startPreBuffer(): Promise<Mp4Session> {
-    if (prebufferSession) {
-      return prebufferSession
+    if (this.session) return this.session
+    if (!this.startPromise) {
+      this.startPromise = this.createPrebufferSession()
+        .then(session => {
+          this.session = session
+          return session
+        })
+        .finally(() => { this.startPromise = undefined })
     }
+    return this.startPromise
+  }
+
+  private async createPrebufferSession(): Promise<Mp4Session> {
     this.log.debug('start prebuffer', this.cameraName)
     // eslint-disable-next-line unused-imports/no-unused-vars
     const acodec = [
@@ -123,9 +133,7 @@ export class PreBuffer {
       cp.stderr?.on('data', data => this.log.debug(data.toString(), this.cameraName))
     }
 
-    prebufferSession = { server: fmp4OutputServer, process: cp }
-
-    return prebufferSession
+    return { server: fmp4OutputServer, process: cp }
   }
 
   async getVideo(requestedPrebuffer: number): Promise<Array<string>> {

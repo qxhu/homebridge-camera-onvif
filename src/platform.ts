@@ -4,6 +4,7 @@ import type { AdvancedStreamSettings, AutomationReturn, CameraConfig, OnvifPlatf
 import type { DiscoveredChannel, StreamInfo } from './onvifDiscovery.js'
 
 import http from 'node:http'
+import { timingSafeEqual } from 'node:crypto'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 
@@ -283,6 +284,14 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
     // vendors. The timeout in motionHandler() clears MotionDetected instead.
   }
 
+  private isHttpRequestAuthorized(request: http.IncomingMessage): boolean {
+    const token = this.config.httpAuthToken
+    if (!token) return this.config.localhttp !== false
+    const expected = Buffer.from(`Bearer ${token}`)
+    const provided = Buffer.from(request.headers.authorization ?? '')
+    return expected.length === provided.length && timingSafeEqual(expected, provided)
+  }
+
   async didFinishLaunching(): Promise<void> {
     const sources = this.config.sources ?? []
     const channelLists = await Promise.all(sources.map(async (source) => {
@@ -345,10 +354,20 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
     }
 
     if (this.config.porthttp) {
-      this.log.info(`Setting up ${this.config.localhttp ? 'localhost-only ' : ''}HTTP manual-test server on port ${this.config.porthttp}...`)
+      const localhostOnly = this.config.localhttp !== false
+      if (!localhostOnly && !this.config.httpAuthToken) {
+        this.log.error('Refusing to expose the HTTP motion endpoint without httpAuthToken. Set localhttp=true or configure a token.')
+        return
+      }
+      this.log.info(`Setting up ${localhostOnly ? 'localhost-only ' : 'authenticated '}HTTP manual-test server on port ${this.config.porthttp}...`)
       const server = http.createServer()
-      server.listen(this.config.porthttp, this.config.localhttp ? 'localhost' : undefined)
+      server.listen(this.config.porthttp, localhostOnly ? 'localhost' : undefined)
       server.on('request', (request, response) => {
+        if (!this.isHttpRequestAuthorized(request)) {
+          response.writeHead(401, { 'WWW-Authenticate': 'Bearer' })
+          response.end()
+          return
+        }
         let results: AutomationReturn = { error: true, message: 'Malformed URL.' }
         if (request.url) {
           const spliturl = request.url.split('?')

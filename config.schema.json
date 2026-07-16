@@ -321,6 +321,11 @@
       "title": "Restrict Manual-Test HTTP to localhost",
       "type": "boolean",
       "description": "If enabled, the manual-test HTTP port above only accepts connections from localhost."
+    },
+    "httpAuthToken": {
+      "title": "HTTP Motion Endpoint Token",
+      "type": "string",
+      "description": "Required when Local HTTP Only is disabled. Send it as Authorization: Bearer <token>."
     }
   },
   "layout": [
@@ -421,7 +426,8 @@
       "expanded": false,
       "items": [
         "porthttp",
-        "localhttp"
+        "localhttp",
+        "httpAuthToken"
       ]
     }
   ]

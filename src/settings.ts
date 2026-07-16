@@ -122,6 +122,8 @@ export interface OnvifPlatformConfig {
   } & AdvancedStreamSettings>
   porthttp?: number // kept as a manual-test fallback alongside ONVIF eventing
   localhttp?: boolean
+  // Required when exposing the manual motion endpoint beyond localhost.
+  httpAuthToken?: string
 }
 
 // Per-camera config synthesized at runtime from ONVIF discovery - same shape the

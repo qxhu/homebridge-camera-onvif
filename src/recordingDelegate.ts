@@ -230,8 +230,6 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private readonly log: Logger
   private readonly cameraName: string
   private readonly videoConfig: VideoConfig
-  private process!: ChildProcess
-
   private readonly videoProcessor: string
   readonly controller?: CameraController
   private preBufferSession?: Mp4Session
@@ -444,17 +442,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         'pipe:1'
       )
       
-      // Terminate any previous process quickly
-      if (this.process && !this.process.killed) {
-        this.process.kill('SIGKILL')
-      }
-      
-      this.process = spawn(ffmpegPath, args, { 
+      const cp = spawn(ffmpegPath, args, {
         env, 
         stdio: ['pipe', 'pipe', 'pipe']
       })
-      
-      const cp = this.process
       let processKilledIntentionally = false
       
       // Optimized MP4 generator
@@ -496,22 +487,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       cp.on('error', reject)
       
-      cp.on('exit', (code, signal) => {
+      cp.on('exit', (code) => {
         if (code !== 0 && !processKilledIntentionally && code !== 255) {
           this.log.warn(`FFmpeg exited with code ${code}`, this.cameraName)
         }
-        
-        // Enhanced process cleanup and error handling
-        cp.on('exit', (code, signal) => {
-          this.log.debug(`DEBUG: FFmpeg process ${cp.pid} exited with code ${code}, signal ${signal}`, this.cameraName)
-          if (code !== 0 && code !== null) {
-            this.log.warn(`HKSV: FFmpeg exited with non-zero code ${code}, this may indicate stream issues`, this.cameraName)
-          }
-        })
-        
-        cp.on('error', (error) => {
-          this.log.error(`DEBUG: FFmpeg process error: ${error}`, this.cameraName)
-        })
       })
       
       // Fast cleanup
