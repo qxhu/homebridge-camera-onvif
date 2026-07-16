@@ -420,6 +420,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         if (request.audio.codec === AudioStreamingCodecType.OPUS || request.audio.codec === AudioStreamingCodecType.AAC_ELD) {
           ffmpegArgs // Audio
             += `${(this.videoConfig.mapaudio ? ` -map ${this.videoConfig.mapaudio}` : ' -vn -sn -dn')
+            // Reolink/NVR RTSP audio can briefly move backward in time, which makes HomeKit live
+            // audio choppy after transcoding. Regenerate monotonic audio PTS for the RTP output.
+            + ' -filter:a asetpts=N/SR/TB'
             + (request.audio.codec === AudioStreamingCodecType.OPUS
               ? ' -codec:a libopus'
               + ' -application lowdelay'
