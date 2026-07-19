@@ -2,264 +2,147 @@
   "pluginAlias": "Camera-ONVIF",
   "pluginType": "platform",
   "singular": true,
+  "strictValidation": false,
   "customUi": true,
   "customUiPath": "./dist/homebridge-ui",
   "headerDisplay": "ONVIF-native camera bridge — auto-discovers channels from one or more ONVIF NVRs/cameras and drives HomeKit Secure Video motion recording from real ONVIF events. Use the settings page's Discover Cameras button (repeat once per device) rather than hand-editing the fields below. A few rarer options (encoderOptions, videoFilter, packetSize, liveAudioCodec, mapvideo/mapaudio, rtspTransport, analyzeDuration, probeSize) aren't in the settings page UI - add them directly here, per-camera or under \"defaults\", if you need them.",
   "schema": {
-    "name": {
-      "title": "Name",
-      "type": "string",
-      "default": "Camera ONVIF"
-    },
-    "sources": {
-      "type": "array",
-      "description": "One entry per ONVIF device (NVR or standalone camera). Set automatically by the settings page's Discover Cameras flow.",
-      "items": {
-        "title": "Device",
-        "type": "object",
-        "properties": {
-          "host": {
-            "title": "Host",
-            "type": "string",
-            "required": true,
-            "placeholder": "192.168.1.10"
-          },
-          "port": {
-            "title": "ONVIF Port",
-            "type": "integer",
-            "default": 8000
-          },
-          "username": {
-            "title": "Username",
-            "type": "string",
-            "required": true
-          },
-          "password": {
-            "title": "Password",
-            "type": "string",
-            "required": true
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Camera ONVIF"
+      },
+      "sources": {
+        "type": "array",
+        "description": "One entry per ONVIF device (NVR or standalone camera). Set automatically by the settings page's Discover Cameras flow.",
+        "items": {
+          "title": "Device",
+          "type": "object",
+          "properties": {
+            "host": {
+              "title": "Host",
+              "type": "string",
+              "required": true,
+              "placeholder": "192.168.1.10"
+            },
+            "port": {
+              "title": "ONVIF Port",
+              "type": "integer",
+              "default": 8000
+            },
+            "username": {
+              "title": "Username",
+              "type": "string",
+              "required": true
+            },
+            "password": {
+              "title": "Password",
+              "type": "string",
+              "required": true
+            }
           }
         }
-      }
-    },
-    "defaults": {
-      "title": "Defaults (applied to every camera unless overridden below)",
-      "type": "object",
-      "properties": {
-        "streamQuality": {
-          "title": "Stream Quality (live view)",
-          "type": "string",
-          "default": "sub",
-          "oneOf": [
-            { "title": "Sub-stream (recommended - lower bandwidth/CPU)", "enum": ["sub"] },
-            { "title": "Main-stream (higher quality, higher bandwidth/CPU, runs continuously)", "enum": ["main"] }
-          ]
-        },
-        "recordingStreamQuality": {
-          "title": "Stream Quality (HKSV recording)",
-          "type": "string",
-          "default": "same",
-          "oneOf": [
-            { "title": "Same as live view", "enum": ["same"] },
-            { "title": "Sub-stream", "enum": ["sub"] },
-            { "title": "Main-stream", "enum": ["main"] }
-          ],
-          "description": "Independent of live view - e.g. keep live view on sub for a snappy Home app, but record higher-quality main-stream footage."
-        },
-        "recording": {
-          "title": "Enable HomeKit Secure Video recording",
-          "type": "boolean",
-          "default": true,
-          "description": "Runs a continuous prebuffer process. Turn off to save CPU/bandwidth on cameras you don't need recording for."
-        },
-        "audio": {
-          "title": "Enable audio",
-          "type": "boolean",
-          "default": true
-        },
-        "liveAudioCodec": {
-          "title": "Live Audio Codec",
-          "type": "string",
-          "default": "aac_eld",
-          "oneOf": [
-            { "title": "AAC-ELD (recommended)", "enum": ["aac_eld"] },
-            { "title": "Opus (experimental fallback)", "enum": ["opus"] }
-          ],
-          "description": "JSON-only live-view audio codec. AAC-ELD matches the upstream Homebridge camera path; live audio timestamps are regenerated before encoding. HKSV recording still uses AAC-LC."
-        },
-        "vcodec": {
-          "title": "Video Codec",
-          "type": "string",
-          "placeholder": "libx264",
-          "typeahead": {
-            "source": ["libx264", "h264_omx", "h264_videotoolbox", "copy"]
-          },
-          "description": "Must be H.264-based. Hardware-accelerated options if your system supports them; \"copy\" avoids transcoding entirely if the source is already H.264 at a HomeKit-compatible profile."
-        },
-        "maxWidth": {
-          "title": "Max Width",
-          "type": "integer",
-          "description": "Caps the resolution offered to HomeKit. Leave unset to let HomeKit/the source decide."
-        },
-        "maxHeight": {
-          "title": "Max Height",
-          "type": "integer"
-        },
-        "maxFPS": {
-          "title": "Max Framerate",
-          "type": "integer"
-        },
-        "maxBitrate": {
-          "title": "Max Bitrate (kbit/s)",
-          "type": "integer"
-        },
-        "debug": {
-          "title": "FFmpeg Debug Logging",
-          "type": "boolean",
-          "default": false,
-          "description": "Includes ffmpeg's own stderr output in the Homebridge log - verbose, useful when troubleshooting a specific camera."
-        },
-        "motionTimeout": {
-          "title": "Motion Timeout (seconds)",
-          "type": "integer",
-          "default": 15,
-          "description": "How long MotionDetected stays on in the Home app after an ONVIF motion event, before auto-clearing."
-        },
-        "prebufferDuration": {
-          "title": "Prebuffer Duration (seconds)",
-          "type": "integer",
-          "placeholder": 15,
-          "description": "How much rolling pre-event footage HKSV keeps in memory so a recorded clip includes a few seconds before the motion trigger."
-        },
-        "subRotation": {
-          "title": "Sub-Stream Rotation Correction",
-          "type": "string",
-          "default": "none",
-          "oneOf": [
-            { "title": "None", "enum": ["none"] },
-            { "title": "90° clockwise", "enum": ["90cw"] },
-            { "title": "90° counter-clockwise", "enum": ["90ccw"] },
-            { "title": "180°", "enum": ["180"] }
-          ],
-          "description": "Only needed if this stream is genuinely encoded rotated at the bitstream level (a rare firmware quirk seen on some models) - not for correcting camera mounting angle, which HomeKit handles itself. Use Discover Cameras to check for an auto-detected suggestion."
-        },
-        "subAspectRatioMode": {
-          "title": "Sub-Stream Aspect Ratio",
-          "type": "string",
-          "default": "off",
-          "oneOf": [
-            { "title": "Off (no correction)", "enum": ["off"] },
-            { "title": "Pad with black bars to 16:9 (letterbox/pillarbox)", "enum": ["pad"] },
-            { "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)", "enum": ["native"] }
-          ],
-          "description": "Only matters for an unusually wide/narrow native aspect ratio. 'Native' avoids both black bars and cropping by not forcing 16:9 at all - it also fixes a resolution-undershoot issue plain scaling produces against an extreme aspect ratio, so it's the recommended choice over 'Pad' for cameras that need either."
-        },
-        "mainRotation": {
-          "title": "Main-Stream Rotation Correction",
-          "type": "string",
-          "default": "none",
-          "oneOf": [
-            { "title": "None", "enum": ["none"] },
-            { "title": "90° clockwise", "enum": ["90cw"] },
-            { "title": "90° counter-clockwise", "enum": ["90ccw"] },
-            { "title": "180°", "enum": ["180"] }
-          ],
-          "description": "Same as Sub-Stream Rotation Correction above, but for the main stream - the two are tracked separately since only one is often affected."
-        },
-        "mainAspectRatioMode": {
-          "title": "Main-Stream Aspect Ratio",
-          "type": "string",
-          "default": "off",
-          "oneOf": [
-            { "title": "Off (no correction)", "enum": ["off"] },
-            { "title": "Pad with black bars to 16:9 (letterbox/pillarbox)", "enum": ["pad"] },
-            { "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)", "enum": ["native"] }
-          ]
-        }
-      }
-    },
-    "cameras": {
-      "type": "array",
-      "items": {
-        "title": "Camera",
+      },
+      "defaults": {
+        "title": "Defaults (applied to every camera unless overridden below)",
         "type": "object",
         "properties": {
-          "sourceHost": {
-            "title": "Source Host",
-            "type": "string",
-            "required": true,
-            "description": "Which device (from Sources above) this camera's channel belongs to."
-          },
-          "sourcePort": {
-            "title": "Source Port",
-            "type": "integer",
-            "required": true
-          },
-          "channelToken": {
-            "title": "Channel Token",
-            "type": "string",
-            "required": true,
-            "description": "ONVIF video source token (e.g. \"000\"), scoped to its source device. Set automatically by Discover Cameras."
-          },
-          "name": {
-            "title": "Name",
-            "type": "string",
-            "required": true,
-            "description": "Name shown in the Home app."
-          },
-          "homekitId": {
-            "title": "HomeKit Identity Suffix",
-            "type": "string",
-            "description": "Leave blank normally. Set only to intentionally create a new HomeKit accessory identity after Apple Home retains broken camera state."
-          },
           "streamQuality": {
             "title": "Stream Quality (live view)",
             "type": "string",
+            "default": "sub",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "Sub-stream", "enum": ["sub"] },
-              { "title": "Main-stream", "enum": ["main"] }
+              {
+                "title": "Sub-stream (recommended - lower bandwidth/CPU)",
+                "enum": [
+                  "sub"
+                ]
+              },
+              {
+                "title": "Main-stream (higher quality, higher bandwidth/CPU, runs continuously)",
+                "enum": [
+                  "main"
+                ]
+              }
             ]
           },
           "recordingStreamQuality": {
             "title": "Stream Quality (HKSV recording)",
             "type": "string",
+            "default": "same",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "Same as live view", "enum": ["same"] },
-              { "title": "Sub-stream", "enum": ["sub"] },
-              { "title": "Main-stream", "enum": ["main"] }
-            ]
+              {
+                "title": "Same as live view",
+                "enum": [
+                  "same"
+                ]
+              },
+              {
+                "title": "Sub-stream",
+                "enum": [
+                  "sub"
+                ]
+              },
+              {
+                "title": "Main-stream",
+                "enum": [
+                  "main"
+                ]
+              }
+            ],
+            "description": "Independent of live view - e.g. keep live view on sub for a snappy Home app, but record higher-quality main-stream footage."
           },
           "recording": {
             "title": "Enable HomeKit Secure Video recording",
             "type": "boolean",
-            "description": "Overrides the default above for this camera only."
+            "default": true,
+            "description": "Runs a continuous prebuffer process. Turn off to save CPU/bandwidth on cameras you don't need recording for."
           },
           "audio": {
             "title": "Enable audio",
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "liveAudioCodec": {
             "title": "Live Audio Codec",
             "type": "string",
+            "default": "aac_eld",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "Opus", "enum": ["opus"] },
-              { "title": "AAC-ELD", "enum": ["aac_eld"] }
-            ]
+              {
+                "title": "AAC-ELD (recommended)",
+                "enum": [
+                  "aac_eld"
+                ]
+              },
+              {
+                "title": "Opus (experimental fallback)",
+                "enum": [
+                  "opus"
+                ]
+              }
+            ],
+            "description": "JSON-only live-view audio codec. AAC-ELD matches the upstream Homebridge camera path; live audio timestamps are regenerated before encoding. HKSV recording still uses AAC-LC."
           },
           "vcodec": {
             "title": "Video Codec",
             "type": "string",
-            "placeholder": "(use default)",
+            "placeholder": "libx264",
             "typeahead": {
-              "source": ["libx264", "h264_omx", "h264_videotoolbox", "copy"]
-            }
+              "source": [
+                "libx264",
+                "h264_omx",
+                "h264_videotoolbox",
+                "copy"
+              ]
+            },
+            "description": "Must be H.264-based. Hardware-accelerated options if your system supports them; \"copy\" avoids transcoding entirely if the source is already H.264 at a HomeKit-compatible profile."
           },
           "maxWidth": {
             "title": "Max Width",
-            "type": "integer"
+            "type": "integer",
+            "description": "Caps the resolution offered to HomeKit. Leave unset to let HomeKit/the source decide."
           },
           "maxHeight": {
             "title": "Max Height",
@@ -275,76 +158,452 @@
           },
           "debug": {
             "title": "FFmpeg Debug Logging",
-            "type": "boolean"
+            "type": "boolean",
+            "default": false,
+            "description": "Includes ffmpeg's own stderr output in the Homebridge log - verbose, useful when troubleshooting a specific camera."
           },
           "motionTimeout": {
             "title": "Motion Timeout (seconds)",
-            "type": "integer"
+            "type": "integer",
+            "default": 15,
+            "description": "How long MotionDetected stays on in the Home app after an ONVIF motion event, before auto-clearing."
           },
           "prebufferDuration": {
             "title": "Prebuffer Duration (seconds)",
-            "type": "integer"
+            "type": "integer",
+            "placeholder": 15,
+            "description": "How much rolling pre-event footage HKSV keeps in memory so a recorded clip includes a few seconds before the motion trigger."
           },
           "subRotation": {
             "title": "Sub-Stream Rotation Correction",
             "type": "string",
+            "default": "none",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "None", "enum": ["none"] },
-              { "title": "90° clockwise", "enum": ["90cw"] },
-              { "title": "90° counter-clockwise", "enum": ["90ccw"] },
-              { "title": "180°", "enum": ["180"] }
-            ]
+              {
+                "title": "None",
+                "enum": [
+                  "none"
+                ]
+              },
+              {
+                "title": "90° clockwise",
+                "enum": [
+                  "90cw"
+                ]
+              },
+              {
+                "title": "90° counter-clockwise",
+                "enum": [
+                  "90ccw"
+                ]
+              },
+              {
+                "title": "180°",
+                "enum": [
+                  "180"
+                ]
+              }
+            ],
+            "description": "Only needed if this stream is genuinely encoded rotated at the bitstream level (a rare firmware quirk seen on some models) - not for correcting camera mounting angle, which HomeKit handles itself. Use Discover Cameras to check for an auto-detected suggestion."
           },
           "subAspectRatioMode": {
             "title": "Sub-Stream Aspect Ratio",
             "type": "string",
+            "default": "off",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "Off (no correction)", "enum": ["off"] },
-              { "title": "Pad with black bars to 16:9 (letterbox/pillarbox)", "enum": ["pad"] },
-              { "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)", "enum": ["native"] }
-            ]
+              {
+                "title": "Off (no correction)",
+                "enum": [
+                  "off"
+                ]
+              },
+              {
+                "title": "Pad with black bars to 16:9 (letterbox/pillarbox)",
+                "enum": [
+                  "pad"
+                ]
+              },
+              {
+                "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)",
+                "enum": [
+                  "native"
+                ]
+              }
+            ],
+            "description": "Only matters for an unusually wide/narrow native aspect ratio. 'Native' avoids both black bars and cropping by not forcing 16:9 at all - it also fixes a resolution-undershoot issue plain scaling produces against an extreme aspect ratio, so it's the recommended choice over 'Pad' for cameras that need either."
           },
           "mainRotation": {
             "title": "Main-Stream Rotation Correction",
             "type": "string",
+            "default": "none",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "None", "enum": ["none"] },
-              { "title": "90° clockwise", "enum": ["90cw"] },
-              { "title": "90° counter-clockwise", "enum": ["90ccw"] },
-              { "title": "180°", "enum": ["180"] }
-            ]
+              {
+                "title": "None",
+                "enum": [
+                  "none"
+                ]
+              },
+              {
+                "title": "90° clockwise",
+                "enum": [
+                  "90cw"
+                ]
+              },
+              {
+                "title": "90° counter-clockwise",
+                "enum": [
+                  "90ccw"
+                ]
+              },
+              {
+                "title": "180°",
+                "enum": [
+                  "180"
+                ]
+              }
+            ],
+            "description": "Same as Sub-Stream Rotation Correction above, but for the main stream - the two are tracked separately since only one is often affected."
           },
           "mainAspectRatioMode": {
             "title": "Main-Stream Aspect Ratio",
             "type": "string",
+            "default": "off",
             "oneOf": [
-              { "title": "Use default", "enum": [""] },
-              { "title": "Off (no correction)", "enum": ["off"] },
-              { "title": "Pad with black bars to 16:9 (letterbox/pillarbox)", "enum": ["pad"] },
-              { "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)", "enum": ["native"] }
+              {
+                "title": "Off (no correction)",
+                "enum": [
+                  "off"
+                ]
+              },
+              {
+                "title": "Pad with black bars to 16:9 (letterbox/pillarbox)",
+                "enum": [
+                  "pad"
+                ]
+              },
+              {
+                "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)",
+                "enum": [
+                  "native"
+                ]
+              }
             ]
           }
         }
+      },
+      "cameras": {
+        "type": "array",
+        "items": {
+          "title": "Camera",
+          "type": "object",
+          "properties": {
+            "sourceHost": {
+              "title": "Source Host",
+              "type": "string",
+              "required": true,
+              "description": "Which device (from Sources above) this camera's channel belongs to."
+            },
+            "sourcePort": {
+              "title": "Source Port",
+              "type": "integer",
+              "required": true
+            },
+            "channelToken": {
+              "title": "Channel Token",
+              "type": "string",
+              "required": true,
+              "description": "ONVIF video source token (e.g. \"000\"), scoped to its source device. Set automatically by Discover Cameras."
+            },
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "required": true,
+              "description": "Name shown in the Home app."
+            },
+            "homekitId": {
+              "title": "HomeKit Identity Suffix",
+              "type": "string",
+              "description": "Leave blank normally. Set only to intentionally create a new HomeKit accessory identity after Apple Home retains broken camera state."
+            },
+            "streamQuality": {
+              "title": "Stream Quality (live view)",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "Sub-stream",
+                  "enum": [
+                    "sub"
+                  ]
+                },
+                {
+                  "title": "Main-stream",
+                  "enum": [
+                    "main"
+                  ]
+                }
+              ]
+            },
+            "recordingStreamQuality": {
+              "title": "Stream Quality (HKSV recording)",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "Same as live view",
+                  "enum": [
+                    "same"
+                  ]
+                },
+                {
+                  "title": "Sub-stream",
+                  "enum": [
+                    "sub"
+                  ]
+                },
+                {
+                  "title": "Main-stream",
+                  "enum": [
+                    "main"
+                  ]
+                }
+              ]
+            },
+            "recording": {
+              "title": "Enable HomeKit Secure Video recording",
+              "type": "boolean",
+              "description": "Overrides the default above for this camera only."
+            },
+            "audio": {
+              "title": "Enable audio",
+              "type": "boolean"
+            },
+            "liveAudioCodec": {
+              "title": "Live Audio Codec",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "Opus",
+                  "enum": [
+                    "opus"
+                  ]
+                },
+                {
+                  "title": "AAC-ELD",
+                  "enum": [
+                    "aac_eld"
+                  ]
+                }
+              ]
+            },
+            "vcodec": {
+              "title": "Video Codec",
+              "type": "string",
+              "placeholder": "(use default)",
+              "typeahead": {
+                "source": [
+                  "libx264",
+                  "h264_omx",
+                  "h264_videotoolbox",
+                  "copy"
+                ]
+              }
+            },
+            "maxWidth": {
+              "title": "Max Width",
+              "type": "integer"
+            },
+            "maxHeight": {
+              "title": "Max Height",
+              "type": "integer"
+            },
+            "maxFPS": {
+              "title": "Max Framerate",
+              "type": "integer"
+            },
+            "maxBitrate": {
+              "title": "Max Bitrate (kbit/s)",
+              "type": "integer"
+            },
+            "debug": {
+              "title": "FFmpeg Debug Logging",
+              "type": "boolean"
+            },
+            "motionTimeout": {
+              "title": "Motion Timeout (seconds)",
+              "type": "integer"
+            },
+            "prebufferDuration": {
+              "title": "Prebuffer Duration (seconds)",
+              "type": "integer"
+            },
+            "subRotation": {
+              "title": "Sub-Stream Rotation Correction",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "None",
+                  "enum": [
+                    "none"
+                  ]
+                },
+                {
+                  "title": "90° clockwise",
+                  "enum": [
+                    "90cw"
+                  ]
+                },
+                {
+                  "title": "90° counter-clockwise",
+                  "enum": [
+                    "90ccw"
+                  ]
+                },
+                {
+                  "title": "180°",
+                  "enum": [
+                    "180"
+                  ]
+                }
+              ]
+            },
+            "subAspectRatioMode": {
+              "title": "Sub-Stream Aspect Ratio",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "Off (no correction)",
+                  "enum": [
+                    "off"
+                  ]
+                },
+                {
+                  "title": "Pad with black bars to 16:9 (letterbox/pillarbox)",
+                  "enum": [
+                    "pad"
+                  ]
+                },
+                {
+                  "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)",
+                  "enum": [
+                    "native"
+                  ]
+                }
+              ]
+            },
+            "mainRotation": {
+              "title": "Main-Stream Rotation Correction",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "None",
+                  "enum": [
+                    "none"
+                  ]
+                },
+                {
+                  "title": "90° clockwise",
+                  "enum": [
+                    "90cw"
+                  ]
+                },
+                {
+                  "title": "90° counter-clockwise",
+                  "enum": [
+                    "90ccw"
+                  ]
+                },
+                {
+                  "title": "180°",
+                  "enum": [
+                    "180"
+                  ]
+                }
+              ]
+            },
+            "mainAspectRatioMode": {
+              "title": "Main-Stream Aspect Ratio",
+              "type": "string",
+              "oneOf": [
+                {
+                  "title": "Use default",
+                  "enum": [
+                    ""
+                  ]
+                },
+                {
+                  "title": "Off (no correction)",
+                  "enum": [
+                    "off"
+                  ]
+                },
+                {
+                  "title": "Pad with black bars to 16:9 (letterbox/pillarbox)",
+                  "enum": [
+                    "pad"
+                  ]
+                },
+                {
+                  "title": "Native (no bars - declare the real aspect ratio to HomeKit instead)",
+                  "enum": [
+                    "native"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "porthttp": {
+        "title": "Manual-Test HTTP Port",
+        "type": "integer",
+        "placeholder": 8582,
+        "description": "Optional. Enables a plain HTTP endpoint (/motion?<CameraName>=1) for manually testing motion triggers, alongside real ONVIF eventing."
+      },
+      "localhttp": {
+        "title": "Restrict Manual-Test HTTP to localhost",
+        "type": "boolean",
+        "description": "If enabled, the manual-test HTTP port above only accepts connections from localhost."
+      },
+      "httpAuthToken": {
+        "title": "HTTP Motion Endpoint Token",
+        "type": "string",
+        "description": "Required when Local HTTP Only is disabled. Send it as Authorization: Bearer <token>."
       }
-    },
-    "porthttp": {
-      "title": "Manual-Test HTTP Port",
-      "type": "integer",
-      "placeholder": 8582,
-      "description": "Optional. Enables a plain HTTP endpoint (/motion?<CameraName>=1) for manually testing motion triggers, alongside real ONVIF eventing."
-    },
-    "localhttp": {
-      "title": "Restrict Manual-Test HTTP to localhost",
-      "type": "boolean",
-      "description": "If enabled, the manual-test HTTP port above only accepts connections from localhost."
-    },
-    "httpAuthToken": {
-      "title": "HTTP Motion Endpoint Token",
-      "type": "string",
-      "description": "Required when Local HTTP Only is disabled. Send it as Authorization: Bearer <token>."
     }
   },
   "layout": [
