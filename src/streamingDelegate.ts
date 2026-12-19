@@ -564,6 +564,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       }
     }
     this.ongoingSessions.delete(sessionId)
+    // A stream that was prepared but never started (HomeKit cancelled it, or only a
+    // STOP/RECONFIGURE arrived) is only ever removed from pendingSessions by
+    // startStream(), so its SessionInfo - including the SRTP keys and address - was
+    // retained for the lifetime of the bridge. Drop it here too.
+    this.pendingSessions.delete(sessionId)
     this.log.info('Stopped video stream.', this.cameraName)
   }
 }

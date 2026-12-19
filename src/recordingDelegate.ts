@@ -386,9 +386,14 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     try {
       for await (const box of generator) {
         const { header, type, data } = box
-        pending.push(header, data)
 
         if (isFirstFragment) {
+          // Only the initialization segment needs to be accumulated: it is emitted as a
+          // single buffer once the moov box arrives. Once that has been sent, pending
+          // must stay empty - pushing every later fragment here retained a copy of the
+          // whole recording stream for the lifetime of the session (it was never
+          // cleared again, since the reset only happens on the moov branch below).
+          pending.push(header, data)
           if (type === 'moov') {
             const fragment = Buffer.concat(pending)
             pending = []
