@@ -218,9 +218,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     
     // Kill any active FFmpeg processes for this stream
     const process = this.activeFFmpegProcesses.get(streamId)
-    if (process && !process.killed) {
-      this.log.debug(`Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
-      process.kill('SIGTERM')
+    if (process) {
+      this.killFfmpegProcess(process, `Recording stream ${streamId} closed`)
       this.activeFFmpegProcesses.delete(streamId)
     }
   }
@@ -238,6 +237,77 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private currentRecordingConfiguration?: CameraRecordingConfiguration
   private activeFFmpegProcesses = new Map<number, ChildProcess>()
   private streamAbortControllers = new Map<number, AbortController>()
+  // Recording ffmpeg processes that have been told to stop, and the SIGKILL that
+  // guarantees they actually die. Node's child.killed only means "a signal was sent",
+  // never "the process exited", so it cannot be used to decide whether a second,
+  // harder signal is still needed: after kill('SIGTERM') child.killed is already true
+  // while the process may be ignoring SIGTERM entirely. That was how recording ffmpeg
+  // children survived indefinitely (seen: two 9.5h-old orphans).
+  private killTimers = new Map<ChildProcess, NodeJS.Timeout>()
+  // Hard ceiling on a recording ffmpeg's lifetime. Observed recordings run 17s (median) to
+  // 58s (max); a live HomeKit recording never legitimately exceeds this. The timer is
+  // deliberately independent of closeRecordingStream/finally: those run because the stream
+  // *ended*, and the bug we hit was a stream that never ended while its ffmpeg kept running.
+  private static readonly RECORDING_WATCHDOG_MS = 5 * 60 * 1000
+
+  private watchdogTimers = new Map<ChildProcess, NodeJS.Timeout>()
+
+  /** Force an over-long recording ffmpeg to stop and be reaped. */
+  private armRecordingWatchdog(process: ChildProcess): void {
+    if (this.watchdogTimers.has(process)) {
+      return
+    }
+    const timer = setTimeout(() => {
+      this.watchdogTimers.delete(process)
+      if (process.exitCode !== null || process.signalCode !== null) {
+        return
+      }
+      this.log.warn(
+        `HKSV watchdog: recording ffmpeg pid ${process.pid} still running after ${Math.round(RecordingDelegate.RECORDING_WATCHDOG_MS / 60000)} min, killing it`,
+        this.cameraName,
+      )
+      this.killFfmpegProcess(process, 'HKSV watchdog')
+    }, RecordingDelegate.RECORDING_WATCHDOG_MS)
+    this.watchdogTimers.set(process, timer)
+    process.once('exit', () => {
+      const pending = this.watchdogTimers.get(process)
+      if (pending) {
+        clearTimeout(pending)
+        this.watchdogTimers.delete(process)
+      }
+    })
+  }
+
+  /** Terminate a recording ffmpeg: SIGTERM, then SIGKILL if it is still running. */
+  private killFfmpegProcess(process: ChildProcess, context: string): void {
+    if (process.exitCode !== null || process.signalCode !== null) {
+      return
+    }
+    if (this.killTimers.has(process)) {
+      return
+    }
+    this.log.debug(`${context}: sending SIGTERM to ffmpeg pid ${process.pid}`, this.cameraName)
+    process.kill('SIGTERM')
+    const timer = setTimeout(() => {
+      this.killTimers.delete(process)
+      if (process.exitCode === null && process.signalCode === null) {
+        this.log.warn(`${context}: ffmpeg pid ${process.pid} ignored SIGTERM, sending SIGKILL`, this.cameraName)
+        try {
+          process.kill('SIGKILL')
+        } catch (err: any) {
+          this.log.debug(`${context}: SIGKILL failed: ${err.message || err}`, this.cameraName)
+        }
+      }
+    }, 2000)
+    this.killTimers.set(process, timer)
+    process.once('exit', () => {
+      const pending = this.killTimers.get(process)
+      if (pending) {
+        clearTimeout(pending)
+        this.killTimers.delete(process)
+      }
+    })
+  }
 
   constructor(log: Logger, cameraName: string, videoConfig: VideoConfig, api: API, hap: HAP, videoProcessor?: string) {
     this.log = log
@@ -254,10 +324,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       
       // Cleanup active streams on shutdown
       this.activeFFmpegProcesses.forEach((process, streamId) => {
-        if (!process.killed) {
-          this.log.debug(`Shutdown: Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
-          process.kill('SIGTERM')
-        }
+        this.log.debug(`Shutdown: Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
+        this.killFfmpegProcess(process, `Shutdown stream ${streamId}`)
       })
       this.activeFFmpegProcesses.clear()
       this.streamAbortControllers.clear()
@@ -374,6 +442,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       
       // Track process for cleanup
       this.activeFFmpegProcesses.set(streamId, cp)
+      this.armRecordingWatchdog(cp)
       this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${cp.pid}`, this.cameraName)
     } catch (error) {
       this.log.error(`HKSV: Failed to start FFmpeg session: ${error}`, this.cameraName)
@@ -417,9 +486,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       this.log.debug(`Recording completed: ${e}`, this.cameraName)
     } finally {
       // Fast cleanup
-      if (cp && !cp.killed) {
-        cp.kill('SIGTERM')
-        setTimeout(() => cp.killed || cp.kill('SIGKILL'), 2000)
+      if (cp) {
+        this.killFfmpegProcess(cp, `Recording stream ${streamId} finished`)
       }
       this.activeFFmpegProcesses.delete(streamId)
     }
