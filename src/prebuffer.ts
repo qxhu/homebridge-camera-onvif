@@ -1,354 +1,310 @@
 import type { ChildProcess } from 'node:child_process'
-import type { Server } from 'node:net'
+import type { Server, Socket } from 'node:net'
 
 import type { Logger } from './logger.js'
-import type { MP4Atom } from './settings.js'
+import type { MP4Atom, Mp4Session, PrebufferFmp4 } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import EventEmitter from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { createServer } from 'node:net'
 import { env } from 'node:process'
 
-import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
+import { parseFragmentedMP4 } from './recordingDelegate.js'
 import { redactUrlCredentials } from './redact.js'
-import { PrebufferFmp4, Mp4Session, defaultPrebufferDuration } from './settings.js'
+import { defaultPrebufferDuration } from './settings.js'
 
-// Restart backoff after the prebuffer ffmpeg exits on its own (camera unreachable, stream
-// dropped). Starts fast so a transient camera blip heals in seconds, doubles up to a minute so
-// a camera that is offline overnight is only retried once a minute instead of spinning.
 const PREBUFFER_RESTART_DELAY_MS = 5_000
 const PREBUFFER_MAX_RESTART_DELAY_MS = 60_000
+const READER_CONNECT_TIMEOUT_MS = 30_000
 
-export class PreBuffer {
-  prebufferFmp4: Array<PrebufferFmp4> = []
-  events = new EventEmitter()
-  released = false
+interface PrebufferRun {
+  controller: AbortController
+  server: Server
+  process?: ChildProcess
+  spawned: boolean
+  producer?: Socket
+  readers: Set<() => void>
+  events: EventEmitter
   ftyp?: MP4Atom
   moov?: MP4Atom
-  idrInterval = 0
-  prevIdr = 0
+  fragments: PrebufferFmp4[]
+  fragmentStarted: boolean
+}
 
-  private readonly log: Logger
-  private readonly ffmpegInput: string
-  private readonly cameraName: string
-  private readonly ffmpegPath: string
-  // Configurable per-camera (settings.ts VideoConfig.prebufferDuration), not upstream - the
-  // ffmpeg plugin hardcodes this at defaultPrebufferDuration (15s).
-  private readonly prebufferDurationMs: number
-  private session?: Mp4Session
-  private startPromise?: Promise<Mp4Session>
+const pendingBinds = new WeakSet<Server>()
+
+function closeListener(server: Server): void {
+  // A bind can still complete after close() during hostname lookup. Let listenLocal
+  // finish that bind and close it before handing out its address.
+  if (!pendingBinds.has(server)) {
+    server.close()
+  }
+}
+
+async function listenLocal(server: Server, signal: AbortSignal): Promise<number> {
+  signal.throwIfAborted()
+  pendingBinds.add(server)
+  try {
+    const listening = once(server, 'listening')
+    server.listen(0, '127.0.0.1')
+    await listening
+  } finally {
+    pendingBinds.delete(server)
+  }
+  if (signal.aborted) {
+    server.close()
+    signal.throwIfAborted()
+  }
+  const address = server.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('No prebuffer listener address')
+  }
+  return address.port
+}
+
+export class PreBuffer {
+  private released = false
+  private run?: PrebufferRun
+  private startPromise?: Promise<Mp4Session | undefined>
   private restartTimer?: NodeJS.Timeout
   private restartBackoffMs = PREBUFFER_RESTART_DELAY_MS
-  // private process: ChildProcessWithoutNullStreams;
 
-  constructor(log: Logger, ffmpegInput: string, cameraName: string, videoProcessor: string, prebufferDurationMs: number = defaultPrebufferDuration) {
-    this.log = log
-    this.ffmpegInput = ffmpegInput
-    this.cameraName = cameraName
-    this.ffmpegPath = videoProcessor
-    this.prebufferDurationMs = prebufferDurationMs
-  }
+  constructor(
+    private readonly log: Logger,
+    private readonly ffmpegInput: string,
+    private readonly cameraName: string,
+    private readonly ffmpegPath: string,
+    private readonly prebufferDurationMs = defaultPrebufferDuration,
+  ) {}
 
-  /** True while a prebuffer ffmpeg is alive and feeding fragments. */
   get isRunning(): boolean {
-    return this.session !== undefined && this.session.process.exitCode === null && this.session.process.signalCode === null
+    const run = this.run
+    return !!run?.spawned && run.process?.exitCode === null && run.process.signalCode === null
   }
 
-  async startPreBuffer(): Promise<Mp4Session> {
-    // A cached session whose ffmpeg has exited is unusable: it will never emit another atom, so
-    // getVideo() would hand out a stream that stalls forever. Drop it and start a fresh one.
-    if (this.session && !this.isRunning) {
-      this.session = undefined
-      this.resetBufferState()
-    }
-    if (this.session) return this.session
-    if (!this.startPromise) {
-      this.startPromise = this.createPrebufferSession()
-        .then(session => {
-          if (session.process.exitCode !== null || session.process.signalCode !== null) {
-            // Already dead before it could be cached; the exit handler has reset the state and
-            // scheduled a restart, so do not cache a corpse.
-            return session
-          }
-          this.session = session
-          return session
-        })
-        .finally(() => { this.startPromise = undefined })
-    }
-    return this.startPromise
-  }
-
-  /** Stop the prebuffer for good (plugin shutdown): kill its ffmpeg and do not restart it. */
-  release(): void {
-    this.released = true
-    if (this.restartTimer) {
-      clearTimeout(this.restartTimer)
-      this.restartTimer = undefined
-    }
-    const session = this.session
-    this.session = undefined
-    if (session) {
-      this.killProcess(session.process, 'prebuffer release')
-      try {
-        if (session.server.listening) {
-          session.server.close()
-        }
-      } catch (err: any) {
-        this.log.debug(`prebuffer server close: ${err.message || err}`, this.cameraName)
-      }
-    }
-    this.events.emit('killed')
-  }
-
-  /**
-   * The ffmpeg feeding this buffer is gone. Without this handler the dead session stayed cached
-   * forever: startPreBuffer() kept returning it and the camera silently had no prebuffer (and no
-   * fragments for recordings) until the whole bridge was restarted.
-   */
-  private handleProcessExit(session: Mp4Session, code: number | null, signal: NodeJS.Signals | null): void {
-    if (this.session === session) {
-      this.session = undefined
-    } else if (this.session) {
-      return // a newer session already replaced this one
-    }
-    // Everything buffered belongs to the dead stream, and its ftyp/moov would corrupt the next
-    // one if kept, so start clean.
-    this.resetBufferState()
-    if (session.server.listening) {
-      session.server.close()
-    }
-    // Ends any getVideo() socket still waiting for fragments from the dead process.
-    this.events.emit('killed')
-    if (this.released) {
-      return
-    }
-    this.log.warn(
-      `prebuffer ffmpeg exited unexpectedly (code ${code}, signal ${signal}), restarting in ${Math.round(this.restartBackoffMs / 1000)}s`,
-      this.cameraName,
-    )
-    this.scheduleRestart()
-  }
-
-  private scheduleRestart(): void {
+  async startPreBuffer(): Promise<Mp4Session | undefined> {
     if (this.released || this.restartTimer) {
       return
     }
+    if (this.startPromise) {
+      return this.startPromise
+    }
+    if (this.run) {
+      if (this.isRunning && this.run.process) {
+        return { server: this.run.server, process: this.run.process }
+      }
+      return // The exit handler owns cleanup and retry.
+    }
+    this.startPromise = this.createPrebufferSession().finally(() => { this.startPromise = undefined })
+    return this.startPromise
+  }
+
+  /** Stop the current run (including startup) and prevent all future retries. */
+  release(): void {
+    this.released = true
+    clearTimeout(this.restartTimer)
+    this.restartTimer = undefined
+    if (this.run) {
+      this.closeRun(this.run)
+    }
+  }
+
+  private closeRun(run: PrebufferRun): void {
+    this.run = undefined
+    run.controller.abort()
+    closeListener(run.server)
+    run.producer?.destroy()
+    for (const close of run.readers) {
+      close()
+    }
+    if (run.process?.pid !== undefined) {
+      this.killProcess(run.process)
+    }
+  }
+
+  private handleFailure(run: PrebufferRun, reason: string): void {
+    if (this.run !== run) {
+      return
+    }
+    this.closeRun(run)
     const delay = this.restartBackoffMs
-    this.restartBackoffMs = Math.min(this.restartBackoffMs * 2, PREBUFFER_MAX_RESTART_DELAY_MS)
+    this.log.warn(`${reason}; restarting prebuffer in ${delay / 1000}s`, this.cameraName)
+    this.restartBackoffMs = Math.min(delay * 2, PREBUFFER_MAX_RESTART_DELAY_MS)
     this.restartTimer = setTimeout(() => {
       this.restartTimer = undefined
-      if (this.released || this.session) {
-        return
-      }
-      this.startPreBuffer().catch((err: any) => {
-        this.log.error(`prebuffer restart failed: ${err.message || err}`, this.cameraName)
-        this.scheduleRestart()
-      })
+      void this.startPreBuffer()
     }, delay)
   }
 
-  private resetBufferState(): void {
-    this.ftyp = undefined
-    this.moov = undefined
-    this.prebufferFmp4 = []
-    this.idrInterval = 0
-    this.prevIdr = 0
-  }
-
-  /** SIGTERM, then SIGKILL if the process ignores it (same lesson as the recording ffmpeg). */
-  private killProcess(process: ChildProcess, context: string): void {
+  private killProcess(process: ChildProcess): void {
     if (process.exitCode !== null || process.signalCode !== null) {
       return
     }
-    try {
-      process.kill('SIGTERM')
-    } catch (err: any) {
-      this.log.debug(`${context}: SIGTERM failed: ${err.message || err}`, this.cameraName)
-      return
+    const signal = (name: NodeJS.Signals): void => {
+      try {
+        process.kill(name)
+      } catch (err) {
+        this.log.debug(`Prebuffer ${name} failed: ${err}`, this.cameraName)
+      }
     }
+    signal('SIGTERM')
     const timer = setTimeout(() => {
       if (process.exitCode === null && process.signalCode === null) {
-        this.log.warn(`${context}: ffmpeg pid ${process.pid} ignored SIGTERM, sending SIGKILL`, this.cameraName)
-        try {
-          process.kill('SIGKILL')
-        } catch (err: any) {
-          this.log.debug(`${context}: SIGKILL failed: ${err.message || err}`, this.cameraName)
-        }
+        this.log.warn(`Prebuffer ffmpeg pid ${process.pid} ignored SIGTERM, sending SIGKILL`, this.cameraName)
+        signal('SIGKILL')
       }
-    }, 2000)
+    }, 2_000)
     timer.unref()
+    process.once('exit', () => clearTimeout(timer))
   }
 
-  private async createPrebufferSession(): Promise<Mp4Session> {
-    this.log.debug('start prebuffer', this.cameraName)
-    // eslint-disable-next-line unused-imports/no-unused-vars
-    const acodec = [
-      '-acodec',
-      'copy',
-    ]
-
-    const vcodec = [
-      '-vcodec',
-      'copy',
-    ]
-
-    const fmp4OutputServer: Server = createServer(async (socket) => {
-      fmp4OutputServer.close()
-      const parser = parseFragmentedMP4(socket)
-      try {
-        for await (const atom of parser) {
-          // A newer session took over (or the buffer was released): anything still readable from
-          // this socket belongs to the dead stream and must not pollute the fresh buffer.
-          if (this.released || (this.session && this.session.server !== fmp4OutputServer)) {
-            break
-          }
-          const now = Date.now()
-          if (!this.ftyp) {
-            this.ftyp = atom
-            // The camera is actually streaming again, so the next failure gets a fast retry.
-            this.restartBackoffMs = PREBUFFER_RESTART_DELAY_MS
-          } else if (!this.moov) {
-            this.moov = atom
-          } else {
-            if (atom.type === 'mdat') {
-              if (this.prevIdr) {
-                this.idrInterval = now - this.prevIdr
-              }
-              this.prevIdr = now
-            }
-
-            this.prebufferFmp4.push({
-              atom,
-              time: now,
-            })
-          }
-
-          while (this.prebufferFmp4.length && this.prebufferFmp4[0].time < now - this.prebufferDurationMs) {
-            this.prebufferFmp4.shift()
-          }
-
-          this.events.emit('atom', atom)
-        }
-      } catch (err: any) {
-        // Expected when the prebuffer ffmpeg process is killed (shutdown, restart, or a fresh
-        // startPreBuffer() call replacing this session) - the socket ends mid-read and
-        // parseFragmentedMP4/readLength rejects. Without this catch it was an unhandled promise
-        // rejection (this callback is async, nothing else awaits or catches it).
-        this.log.debug(`Prebuffer stream ended: ${err.message || err}`, this.cameraName)
-      }
-    })
-    const fmp4Port = await listenServer(fmp4OutputServer, this.log)
-
-    const ffmpegOutput = [
-      '-f',
-      'mp4',
-      //  ...acodec,
-      ...vcodec,
-      '-movflags',
-      'frag_keyframe+empty_moov+default_base_moof',
-      `tcp://127.0.0.1:${fmp4Port}`,
-    ]
-
-    const args: Array<string> = []
-    args.push(...this.ffmpegInput.split(' '))
-    args.push(...ffmpegOutput)
-
-    this.log.info(`${this.ffmpegPath} ${redactUrlCredentials(args.join(' '))}`, this.cameraName)
-
-    const debug = false
-
-    const stdioValue = debug ? 'pipe' : 'ignore'
-    const cp = spawn(this.ffmpegPath, args, { env, stdio: stdioValue })
-
-    if (debug) {
-      cp.stdout?.on('data', data => this.log.debug(data.toString(), this.cameraName))
-      cp.stderr?.on('data', data => this.log.debug(data.toString(), this.cameraName))
-    }
-
-    const session: Mp4Session = { server: fmp4OutputServer, process: cp }
-
-    // spawn() reports a missing/unexecutable ffmpeg through 'error', a crash/exit through 'exit';
-    // both mean there is no prebuffer any more.
-    let exitReported = false
-    cp.once('exit', (code, signal) => {
-      exitReported = true
-      this.handleProcessExit(session, code, signal)
-    })
-    cp.once('error', (err) => {
-      if (exitReported) {
+  private async createPrebufferSession(): Promise<Mp4Session | undefined> {
+    const server = createServer(socket => {
+      if (this.run !== run || run.producer) {
+        socket.destroy()
         return
       }
-      this.log.error(`prebuffer ffmpeg failed to start: ${err.message || err}`, this.cameraName)
-      this.handleProcessExit(session, null, null)
+      run.producer = socket
+      server.close()
+      socket.once('close', () => this.handleFailure(run, 'Prebuffer ffmpeg disconnected'))
+      void this.readProducer(run, socket)
     })
+    const run: PrebufferRun = {
+      controller: new AbortController(), server, spawned: false, readers: new Set(),
+      events: new EventEmitter(), fragments: [], fragmentStarted: false,
+    }
+    this.run = run
 
-    return session
+    try {
+      const port = await listenLocal(server, run.controller.signal)
+      run.controller.signal.throwIfAborted()
+      const args = [
+        ...this.ffmpegInput.split(' '),
+        '-f', 'mp4', '-vcodec', 'copy',
+        '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+        `tcp://127.0.0.1:${port}`,
+      ]
+      this.log.info(`${this.ffmpegPath} ${redactUrlCredentials(args.join(' '))}`, this.cameraName)
+      const cp = spawn(this.ffmpegPath, args, { env, stdio: 'ignore' })
+      run.process = cp
+      cp.once('exit', (code, signal) => this.handleFailure(run, `Prebuffer ffmpeg exited unexpectedly (code ${code}, signal ${signal})`))
+      cp.on('error', err => this.handleFailure(run, `Prebuffer ffmpeg error: ${err.message}`))
+      await once(cp, 'spawn', { signal: run.controller.signal })
+      run.controller.signal.throwIfAborted()
+      run.spawned = true
+      return { server, process: cp }
+    } catch (err) {
+      this.handleFailure(run, `Prebuffer startup failed: ${err}`)
+    }
   }
 
-  async getVideo(requestedPrebuffer: number): Promise<Array<string>> {
-    const server = createServer((socket) => {
+  private async readProducer(run: PrebufferRun, socket: Socket): Promise<void> {
+    socket.on('error', err => this.handleFailure(run, `Prebuffer producer error: ${err.message}`))
+    try {
+      for await (const atom of parseFragmentedMP4(socket)) {
+        if (this.run !== run) {
+          break
+        }
+        if (atom.type === 'ftyp') {
+          run.ftyp = atom
+        } else if (atom.type === 'moov') {
+          run.moov = atom
+        } else if (run.ftyp && run.moov) {
+          const now = Date.now()
+          run.fragments.push({ atom, time: now })
+          while (run.fragments.length && run.fragments[0].time < now - this.prebufferDurationMs) {
+            run.fragments.shift()
+          }
+          if (atom.type === 'moof') {
+            run.fragmentStarted = true
+          } else if (atom.type === 'mdat' && run.fragmentStarted) {
+            run.fragmentStarted = false
+            this.restartBackoffMs = PREBUFFER_RESTART_DELAY_MS
+          }
+        }
+        run.events.emit('atom', atom)
+      }
+    } catch (err) {
+      this.handleFailure(run, `Prebuffer stream ended: ${err}`)
+    }
+  }
+
+  private bufferedVideo(run: PrebufferRun, requestedPrebuffer: number): MP4Atom[] | undefined {
+    if (this.run !== run || !this.isRunning || !run.ftyp || !run.moov) {
+      return
+    }
+    const now = Date.now()
+    const oldest = now - this.prebufferDurationMs
+    const requested = now - requestedPrebuffer
+    let start = -1
+    let latestComplete = -1
+    for (const [index, { atom, time }] of run.fragments.entries()) {
+      if (atom.type === 'moof') {
+        start = time >= oldest ? index : -1
+      } else if (atom.type === 'mdat' && start !== -1) {
+        latestComplete = start
+        if (run.fragments[start].time >= requested) {
+          break
+        }
+        start = -1
+      }
+    }
+    if (latestComplete !== -1) {
+      return [run.ftyp, run.moov, ...run.fragments.slice(latestComplete).map(({ atom }) => atom)]
+    }
+  }
+
+  /** Offer a one-shot reader only for a live run with initialized, decodable buffered video. */
+  async getVideo(requestedPrebuffer: number): Promise<string[] | undefined> {
+    const run = this.run
+    if (!run || !this.bufferedVideo(run, requestedPrebuffer)) {
+      return
+    }
+    let socket: Socket | undefined
+    let writeAtom: ((atom: MP4Atom) => void) | undefined
+    let timer: NodeJS.Timeout | undefined
+    let closed = false
+    const close = (): void => {
+      if (closed) {
+        return
+      }
+      closed = true
+      clearTimeout(timer)
+      run.readers.delete(close)
+      if (writeAtom) {
+        run.events.removeListener('atom', writeAtom)
+      }
+      closeListener(server)
+      socket?.destroy()
+    }
+    const server = createServer(connection => {
+      const buffered = this.bufferedVideo(run, requestedPrebuffer)
+      if (closed || socket || !buffered) {
+        connection.destroy()
+        if (!socket) close()
+        return
+      }
+      socket = connection
+      clearTimeout(timer)
       server.close()
-
-      const writeAtom = (atom: MP4Atom): void => {
-        socket.write(Buffer.concat([atom.header, atom.data]))
-      }
-
-      let cleanup: () => void = (): void => {
-        this.log.info('prebuffer request ended', this.cameraName)
-        this.events.removeListener('atom', writeAtom)
-        this.events.removeListener('killed', cleanup)
-        socket.removeAllListeners()
-        socket.destroy()
-      }
-
-      if (this.ftyp) {
-        writeAtom(this.ftyp)
-      }
-      if (this.moov) {
-        writeAtom(this.moov)
-      }
-      const now = Date.now()
-      let needMoof = true
-      for (const prebuffer of this.prebufferFmp4) {
-        if (prebuffer.time < now - requestedPrebuffer) {
-          continue
-        }
-        if (needMoof && prebuffer.atom.type !== 'moof') {
-          continue
-        }
-        needMoof = false
-        // console.log('writing prebuffer atom', prebuffer.atom);
-        writeAtom(prebuffer.atom)
-      }
-
-      this.events.on('atom', writeAtom)
-
-      cleanup = (): void => {
-        this.log.info('prebuffer request ended', this.cameraName)
-        this.events.removeListener('atom', writeAtom)
-        this.events.removeListener('killed', cleanup)
-        socket.removeAllListeners()
-        socket.destroy()
-      }
-
-      this.events.once('killed', cleanup)
-      socket.once('end', cleanup)
-      socket.once('close', cleanup)
-      socket.once('error', cleanup)
+      socket.once('close', close)
+      socket.once('error', close)
+      writeAtom = atom => { connection.write(Buffer.concat([atom.header, atom.data])) }
+      buffered.forEach(writeAtom)
+      run.events.on('atom', writeAtom)
     })
-
-    setTimeout(() => server.close(), 30000)
-
-    const port = await listenServer(server, this.log)
-
-    const ffmpegInput: Array<string> = [
-      '-f',
-      'mp4',
-      '-i',
-      `tcp://127.0.0.1:${port}`,
-    ]
-
-    return ffmpegInput
+    run.readers.add(close)
+    try {
+      const port = await listenLocal(server, run.controller.signal)
+      run.controller.signal.throwIfAborted()
+      timer = setTimeout(close, READER_CONNECT_TIMEOUT_MS)
+      return ['-f', 'mp4', '-i', `tcp://127.0.0.1:${port}`]
+    } catch (err) {
+      close()
+      if (!run.controller.signal.aborted) {
+        this.log.warn(`Could not open prebuffer reader: ${err}`, this.cameraName)
+      }
+    }
   }
 }

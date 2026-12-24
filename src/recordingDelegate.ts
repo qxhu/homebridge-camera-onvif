@@ -113,17 +113,6 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       return
     }
 
-    // Ensure prebuffer is started if prebuffering is enabled
-    if (this.videoConfig?.prebuffer) {
-      this.log.debug(`HKSV: Prebuffer enabled, ensuring prebuffer is started`, this.cameraName)
-      try {
-        await this.startPreBuffer()
-        this.log.debug(`HKSV: Prebuffer initialization completed`, this.cameraName)
-      } catch (error) {
-        this.log.error(`HKSV: Failed to start prebuffer: ${error}`, this.cameraName)
-        // Continue without prebuffer if it fails
-      }
-    }
 
     // Create abort controller for this stream
     const abortController = new AbortController()
@@ -338,12 +327,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         const prebufferDurationMs = this.videoConfig.prebufferDuration !== undefined ? this.videoConfig.prebufferDuration * 1000 : undefined
         this.preBuffer = new PreBuffer(this.log, recordingInput, this.cameraName, this.videoProcessor, prebufferDurationMs)
       }
-      // The PreBuffer owns its ffmpeg process: if it exited, startPreBuffer() clears the stale
-      // session and spawns a fresh one. Previously the session was cached here and this method
-      // only ran once, so a dead prebuffer was never restarted.
-      if (!this.preBuffer.isRunning) {
-        await this.preBuffer.startPreBuffer()
-      }
+      await this.preBuffer.startPreBuffer()
     }
   }
 
@@ -415,10 +399,12 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
     // Get input configuration
     const ffmpegInput: Array<string> = []
-    if (this.videoConfig?.prebuffer && this.preBuffer?.isRunning) {
+    const prebufferInput = this.videoConfig?.prebuffer
+      ? await this.preBuffer?.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
+      : undefined
+    if (prebufferInput) {
       this.log.debug(`HKSV: Using prebuffer for recording input`, this.cameraName)
-      const input: Array<string> = await this.preBuffer.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
-      ffmpegInput.push(...input)
+      ffmpegInput.push(...prebufferInput)
     } else {
       const recordingInput = this.videoConfig?.recordingSource ?? this.videoConfig?.source
       if (!recordingInput) {
