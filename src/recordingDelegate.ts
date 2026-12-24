@@ -6,7 +6,6 @@ import type { API, CameraController, CameraRecordingConfiguration, CameraRecordi
 
 import type { VideoConfig } from './settings.js'
 import type { Logger } from './logger.js'
-import type { Mp4Session } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
@@ -230,7 +229,6 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private readonly videoConfig: VideoConfig
   private readonly videoProcessor: string
   readonly controller?: CameraController
-  private preBufferSession?: Mp4Session
   private preBuffer?: PreBuffer
   
   // Add fields for recording configuration and process management
@@ -317,10 +315,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     this.videoProcessor = videoProcessor || ffmpegPathString || 'ffmpeg'
 
     api.on(APIEvent.SHUTDOWN, () => {
-      if (this.preBufferSession) {
-        this.preBufferSession.process?.kill()
-        this.preBufferSession.server?.close()
-      }
+      // Permanently stop the prebuffer: kill its ffmpeg and suppress the auto-restart.
+      this.preBuffer?.release()
       
       // Cleanup active streams on shutdown
       this.activeFFmpegProcesses.forEach((process, streamId) => {
@@ -341,9 +337,12 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         const recordingInput = this.videoConfig.recordingSource ?? this.videoConfig.source ?? ''
         const prebufferDurationMs = this.videoConfig.prebufferDuration !== undefined ? this.videoConfig.prebufferDuration * 1000 : undefined
         this.preBuffer = new PreBuffer(this.log, recordingInput, this.cameraName, this.videoProcessor, prebufferDurationMs)
-        if (!this.preBufferSession) {
-          this.preBufferSession = await this.preBuffer.startPreBuffer()
-        }
+      }
+      // The PreBuffer owns its ffmpeg process: if it exited, startPreBuffer() clears the stale
+      // session and spawns a fresh one. Previously the session was cached here and this method
+      // only ran once, so a dead prebuffer was never restarted.
+      if (!this.preBuffer.isRunning) {
+        await this.preBuffer.startPreBuffer()
       }
     }
   }
@@ -416,7 +415,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
     // Get input configuration
     const ffmpegInput: Array<string> = []
-    if (this.videoConfig?.prebuffer && this.preBuffer) {
+    if (this.videoConfig?.prebuffer && this.preBuffer?.isRunning) {
       this.log.debug(`HKSV: Using prebuffer for recording input`, this.cameraName)
       const input: Array<string> = await this.preBuffer.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
       ffmpegInput.push(...input)
