@@ -2,7 +2,7 @@
   "name": "homebridge-camera-onvif",
   "displayName": "Homebridge Camera ONVIF",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "ONVIF camera platform for Homebridge with discovery, HomeKit Secure Video recording, and ONVIF event-based motion triggers.",
   "license": "Apache-2.0",
   "author": "qxhu",
