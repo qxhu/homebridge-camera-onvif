@@ -14,7 +14,9 @@ per-camera RTSP configuration.
 - Per-channel HomeKit accessories with stable identities.
 - Main/sub stream selection for live view and HKSV recording.
 - ONVIF PullPoint event polling for motion, person, vehicle, and face topics, mapped to HomeKit
-  motion events.
+  motion events. Matches the topic spelling each vendor uses (`CellMotionDetector`, `MotionDetector`,
+  `MotionDetection`, `MotionAlarm`, `PeopleDetect`, `PersonDetect`, `VehicleDetect`, `FaceDetect`, ...)
+  and refreshes a dropped subscription quietly instead of logging an error every few minutes.
 - Optional HomeKit Secure Video recording with continuous prebuffer.
 - Per-stream rotation and aspect-ratio correction for cameras whose encoded video does not match
   reported metadata.
@@ -64,6 +66,13 @@ Minimal JSON shape:
   logs.
 - ONVIF devices differ in how reliably they support WS-Discovery and PullPoint event polling. Manual
   host entry is the reliable discovery path.
+- Some devices drop their PullPoint subscription every few minutes and answer the next pull with an
+  ONVIF `SOAP-ENV:Sender` fault. The plugin treats that as a subscription refresh (debug log) and
+  re-subscribes immediately; real errors are logged as warnings with an exponential backoff (5 s to
+  60 s). Both are configurable per source: `events: false` skips the event subscription for a device
+  entirely (the HomeKit motion sensor and manual-test switch/endpoint still work), and
+  `eventRetryMode: "fixed"` retries every 5 s regardless, which is handy when debugging a device's
+  event service.
 - HomeKit camera pairing state is controlled by Homebridge/HAP. If Apple Home keeps broken state for
   a camera, set `homekitId` on that camera to intentionally publish it as a fresh accessory identity.
 
