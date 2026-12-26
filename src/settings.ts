@@ -21,6 +21,17 @@ export const FRAGMENTS_LENGTH = 4000
 // pulling well inside that window keeps the subscription alive without a separate renew call.
 export const EVENT_PULL_INTERVAL_MS = 5000
 export const EVENT_PULL_TIMEOUT_MS = 8000
+// Retry delay after a failed PullPoint subscription or pull. A recoverable SOAP fault (the device
+// expired/dropped the subscription, common on Reolink NVRs) is refreshed at this fixed delay; an
+// unknown failure backs off exponentially up to EVENT_PULL_RETRY_MAX_MS so an offline device isn't
+// hammered every 5 seconds forever.
+export const EVENT_PULL_RETRY_MS = 5000
+export const EVENT_PULL_RETRY_MAX_MS = 60000
+
+// 'auto': back off on unknown ONVIF event errors (see EVENT_PULL_RETRY_MAX_MS), refresh recoverable
+// faults immediately. 'fixed': always retry every EVENT_PULL_RETRY_MS - useful when debugging a
+// device's event service.
+export type EventRetryMode = 'auto' | 'fixed'
 
 // One ONVIF-capable device: either an NVR (contributes many channels) or a standalone camera
 // (contributes one). Each source has its own independent ONVIF connection and Events subscription.
@@ -29,6 +40,12 @@ export interface OnvifSource {
   port?: number // ONVIF service port, Reolink default 8000
   username: string
   password: string
+  // Set to false to skip the PullPoint event subscription for this device entirely (no motion
+  // triggers from ONVIF events; the manual-test switch/HTTP endpoint still work). Useful for
+  // devices whose event service is broken or too chatty - they otherwise produce a subscription
+  // refresh every few minutes.
+  events?: boolean
+  eventRetryMode?: EventRetryMode
 }
 
 // A 90/180-degree fix for streams that are genuinely encoded rotated at the bitstream level (seen

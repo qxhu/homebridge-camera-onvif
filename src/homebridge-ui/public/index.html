@@ -623,6 +623,11 @@
     try {
       const cameras = []
       const sourcesByKey = new Map()
+      // Fields the settings page has no widget for (per-source events/eventRetryMode, JSON-only
+      // per-camera options, etc.) must survive a save from this UI, so start from the loaded entry
+      // and only overwrite the fields this page actually edits.
+      const existingSources = Object.fromEntries((loadedConfig.sources || []).map(s => [`${s.host}:${s.port}`, s]))
+      const existingCameras = loadedConfig.cameras || []
 
       document.querySelectorAll('#camerasBody > tr:not(.camera-advanced-row)').forEach((tr) => {
         const include = tr.querySelector('.camera-include').checked
@@ -630,16 +635,21 @@
         const sourcePort = Number.parseInt(tr.dataset.sourcePort, 10)
         const sourceKey = `${sourceHost}:${sourcePort}`
         sourcesByKey.set(sourceKey, {
+          ...(existingSources[sourceKey] || {}),
           host: sourceHost,
           port: sourcePort,
           username: tr.dataset.sourceUsername,
           password: tr.dataset.sourcePassword,
         })
         if (!include) return
+        const channelToken = tr.dataset.channelToken
+        const original = existingCameras.find(c => c.sourceHost === sourceHost
+          && Number(c.sourcePort) === sourcePort && c.channelToken === channelToken) || {}
         const camera = {
+          ...original,
           sourceHost,
           sourcePort,
-          channelToken: tr.dataset.channelToken,
+          channelToken,
           name: tr.querySelector('.camera-name').value.trim(),
           streamQuality: tr.querySelector('.camera-quality').value,
           recording: tr.querySelector('.camera-recording').checked,
@@ -654,11 +664,12 @@
         platform: 'Camera-ONVIF',
         name: loadedConfig.name || 'Camera ONVIF',
         sources: [...sourcesByKey.values()],
-        defaults: readDefaultsForm(),
+        defaults: { ...(loadedConfig.defaults || {}), ...readDefaultsForm() },
         cameras,
       }
       if (loadedConfig.porthttp) config.porthttp = loadedConfig.porthttp
       if (loadedConfig.localhttp) config.localhttp = loadedConfig.localhttp
+      if (loadedConfig.httpAuthToken) config.httpAuthToken = loadedConfig.httpAuthToken
 
       await withTimeout(homebridge.updatePluginConfig([config]), 15000, 'Applying changes')
       document.getElementById('applyHint').style.display = ''

@@ -351,7 +351,14 @@ export class OnvifPlatform implements DynamicPlatformPlugin {
     // PullPoint subscription, there's no way to watch multiple devices over one connection.
     for (const source of sources) {
       const port = source.port ?? 8000
-      const watcher = new OnvifEventWatcher(this.log, event => this.onOnvifEvent(source.host, port, event))
+      if (source.events === false) {
+        this.log.info(`ONVIF events disabled for ${source.host}:${port}, skipping PullPoint subscription`)
+        continue
+      }
+      const watcher = new OnvifEventWatcher(this.log, event => this.onOnvifEvent(source.host, port, event), {
+        retryMode: source.eventRetryMode,
+        sourceLabel: `${source.host}:${port}`,
+      })
       this.eventWatchers.push(watcher)
       watcher.start(source.host, port, source.username, source.password)
         .catch(err => this.log.error(`ONVIF event watcher failed to start for ${source.host}:${port}: ${err.message || err}`))
